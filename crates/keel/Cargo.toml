@@ -13,3 +13,4 @@ keel_theme = { path = "../keel_theme" }
 serde_json.workspace = true
 keel_settings = { path = "../keel_settings" }
 keel_workspace = { path = "../keel_workspace" }
+keel_layout = { path = "../keel_layout" }

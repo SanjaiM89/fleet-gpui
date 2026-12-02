@@ -3,6 +3,7 @@ use gpui::{
     MouseDownEvent, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
     size, svg,
 };
+use keel_layout::{LayoutNode, SplitAxis, Tab, WorkspaceLayout};
 use keel_settings::SettingsStore;
 use keel_theme::{Rgba, ThemeFile, theme_global::KeelTheme};
 use keel_workspace::{RecentWorkspaces, Workspace};
@@ -127,6 +128,8 @@ struct KeelRoot {
     recents: RecentWorkspaces,
     open_path_input: String,
     focus_handle: FocusHandle,
+    layout: WorkspaceLayout,
+    next_tab: usize,
 }
 
 impl KeelRoot {
@@ -378,6 +381,48 @@ impl KeelRoot {
             self.mode = ViewMode::Welcome;
             self.status = "Welcome screen".to_string();
             cx.notify();
+        } else if key.eq_ignore_ascii_case("l") {
+            self.layout.toggle_panel("left");
+            self.status = "Toggled left panel".to_string();
+            cx.notify();
+        } else if key.eq_ignore_ascii_case("r") {
+            self.layout.toggle_panel("right");
+            self.status = "Toggled right panel".to_string();
+            cx.notify();
+        } else if key.eq_ignore_ascii_case("b") {
+            self.layout.toggle_panel("bottom");
+            self.status = "Toggled bottom panel".to_string();
+            cx.notify();
+        } else if key.eq_ignore_ascii_case("n") {
+            let id = format!("tab-{}", self.next_tab);
+            self.next_tab += 1;
+            if let Some(g) = self.layout.editor.first_group_mut() {
+                g.open_tab(Tab {
+                    id: id.clone(),
+                    title: id.clone(),
+                });
+            }
+            self.status = "Opened tab".to_string();
+            cx.notify();
+        } else if key.eq_ignore_ascii_case("v") {
+            let gid = format!("g{}", self.next_tab);
+            self.next_tab += 1;
+            let mut ng = keel_layout::TabGroup::new(gid.clone());
+            ng.open_tab(Tab {
+                id: format!("tab-{}", self.next_tab),
+                title: format!("tab-{}", self.next_tab),
+            });
+            self.next_tab += 1;
+            if self
+                .layout
+                .editor
+                .split_group("g1", SplitAxis::Vertical, ng)
+            {
+                self.status = "Split vertical".to_string();
+            } else {
+                self.status = "Split failed (g1 not found)".to_string();
+            }
+            cx.notify();
         }
     }
 
@@ -482,16 +527,45 @@ impl KeelRoot {
         col
     }
 
+    fn render_layout_node(node: &LayoutNode) -> gpui::AnyElement {
+        match node {
+            LayoutNode::Group(g) => {
+                let mut col = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p(px(8.0))
+                    .border_1()
+                    .border_color(rgb(0x444444));
+                col = col.child(format!("Group {}", g.id));
+                for t in &g.tabs {
+                    let active = g.active_tab.as_deref() == Some(t.id.as_str());
+                    let prefix = if active { "*" } else { " " };
+                    col = col.child(format!("{prefix} {}", t.title));
+                }
+                if g.tabs.is_empty() {
+                    col = col.child("(empty)");
+                }
+                col.into_any_element()
+            }
+            LayoutNode::Split { axis, children, .. } => {
+                let mut row = div().flex().gap_2().p(px(4.0));
+                row = match axis {
+                    SplitAxis::Horizontal => row.flex_col(),
+                    SplitAxis::Vertical => row.flex_row(),
+                };
+                for c in children {
+                    row = row.child(div().flex_1().child(Self::render_layout_node(c)));
+                }
+                row.into_any_element()
+            }
+        }
+    }
+
     fn render_workspace(&mut self, cx: &mut Context<Self>, fg: Rgba) -> impl IntoElement {
         let theme = self.active_theme(cx);
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
-        let bg_hex = theme
-            .file
-            .colors
-            .get("background.primary")
-            .cloned()
-            .unwrap_or_else(|| "#1E1E1E".to_string());
         let ws_name = self
             .workspace
             .as_ref()
@@ -499,12 +573,28 @@ impl KeelRoot {
             .unwrap_or_else(|| "(no workspace)".to_string());
         let fg_rgb = rgb(((fg.r as u32) << 16) | ((fg.g as u32) << 8) | fg.b as u32);
 
-        div()
+        let left_visible = self
+            .layout
+            .panels
+            .iter()
+            .any(|p| p.id == "left" && p.visible);
+        let right_visible = self
+            .layout
+            .panels
+            .iter()
+            .any(|p| p.id == "right" && p.visible);
+        let bottom_visible = self
+            .layout
+            .panels
+            .iter()
+            .any(|p| p.id == "bottom" && p.visible);
+
+        let mut center = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(format!("Keel - {ws_name}"))
-            .child(format!("Theme: {name}"))
+            .flex_1()
+            .gap_2()
+            .child(format!("Keel - {ws_name}  |  Theme: {name}"))
             .child(
                 div()
                     .flex()
@@ -516,9 +606,49 @@ impl KeelRoot {
                     .child(svg().data(ICON_FILE).size(px(20.0)).text_color(fg_rgb))
                     .child("main.rs"),
             )
-            .child(format!("background.primary: {bg_hex}"))
+            .child(Self::render_layout_node(&self.layout.editor));
+
+        if bottom_visible {
+            center = center.child(
+                div()
+                    .border_1()
+                    .border_color(rgb(0x444444))
+                    .p(px(8.0))
+                    .child("Bottom Panel"),
+            );
+        }
+
+        let mut body = div().flex().flex_row().gap_2().flex_1();
+        if left_visible {
+            body = body.child(
+                div()
+                    .w(px(220.0))
+                    .border_1()
+                    .border_color(rgb(0x444444))
+                    .p(px(8.0))
+                    .child("Left Panel"),
+            );
+        }
+        body = body.child(center);
+        if right_visible {
+            body = body.child(
+                div()
+                    .w(px(220.0))
+                    .border_1()
+                    .border_color(rgb(0x444444))
+                    .p(px(8.0))
+                    .child("Right Panel"),
+            );
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .size_full()
+            .child(body)
             .child(status)
-            .child("T: theme | C: edit bg | S: save theme | ,: settings | W: welcome")
+            .child("T: theme | C: bg | S: save | ,: settings | W: welcome | L/R/B: panels | N: tab | V: split")
     }
 }
 
@@ -619,6 +749,8 @@ fn main() {
                         recents,
                         open_path_input: String::new(),
                         focus_handle: cx.focus_handle(),
+                        layout: WorkspaceLayout::new_single_group("g1"),
+                        next_tab: 1,
                     };
 
                     if let Some(theme_name) = root
