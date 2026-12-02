@@ -164,6 +164,7 @@ struct KeelRoot {
     show_terminal: bool,
     terminal: Option<keel_terminal::TerminalSession>,
     lsp: Option<keel_lsp::LspClient>,
+    lsp_version: i32,
     show_history: bool,
     history_snapshots: Vec<keel_local_history::Snapshot>,
     history_selected: usize,
@@ -1058,6 +1059,12 @@ impl KeelRoot {
                         self.notifications.push(Severity::Info, self.status.clone());
                         self.refresh_git_status();
                         self.refresh_diff();
+                        if let Some(lsp) = &self.lsp {
+                            let uri = format!("file://{}", path.display());
+                            self.lsp_version += 1;
+                            let _ = lsp.did_change(&uri, self.lsp_version, &self.editor.text);
+                            let _ = lsp.did_save(&uri, &self.editor.text);
+                        }
                         if let Some(ws) = &self.workspace {
                             let base = std::env::var_os("XDG_DATA_HOME")
                                 .map(std::path::PathBuf::from)
@@ -2128,6 +2135,7 @@ fn main() {
                         show_terminal: false,
                         terminal: None,
                         lsp: None,
+                        lsp_version: 1,
                         show_history: false,
                         history_snapshots: Vec::new(),
                         history_selected: 0,

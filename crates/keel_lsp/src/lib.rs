@@ -81,6 +81,20 @@ impl LspClient {
             json!({"textDocument":{"uri":uri,"languageId":language_id,"version":1,"text":text}}),
         )
     }
+
+    pub fn did_change(&self, uri: &str, version: i32, text: &str) -> std::io::Result<()> {
+        self.notify(
+            "textDocument/didChange",
+            json!({"textDocument":{"uri":uri,"version":version},"contentChanges":[{"text":text}]}),
+        )
+    }
+
+    pub fn did_save(&self, uri: &str, text: &str) -> std::io::Result<()> {
+        self.notify(
+            "textDocument/didSave",
+            json!({"textDocument":{"uri":uri},"text":text}),
+        )
+    }
 }
 
 fn read_loop(stdout: std::process::ChildStdout, diagnostics: Arc<Mutex<Vec<Diagnostic>>>) {
