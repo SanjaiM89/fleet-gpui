@@ -2308,6 +2308,7 @@ dependencies = [
  "gpui_platform",
  "keel_settings",
  "keel_theme",
+ "keel_workspace",
  "serde_json",
 ]
 

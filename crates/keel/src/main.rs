@@ -1,10 +1,11 @@
 use gpui::{
-    App, Bounds, Context, InteractiveElement, KeyDownEvent, SharedString,
-    StatefulInteractiveElement, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
+    App, Bounds, Context, FocusHandle, InteractiveElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
     size, svg,
 };
 use keel_settings::SettingsStore;
 use keel_theme::{Rgba, ThemeFile, theme_global::KeelTheme};
+use keel_workspace::{RecentWorkspaces, Workspace};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -93,6 +94,10 @@ fn edited_theme_path() -> PathBuf {
     config_dir().join("edited-theme.json")
 }
 
+fn recents_path() -> PathBuf {
+    config_dir().join("recent_workspaces.json")
+}
+
 fn load_fonts(cx: &App) {
     let fonts = vec![
         JB_MONO_REGULAR.to_vec().into(),
@@ -101,6 +106,11 @@ fn load_fonts(cx: &App) {
         JB_MONO_BOLD_ITALIC.to_vec().into(),
     ];
     let _ = cx.text_system().add_fonts(fonts);
+}
+
+enum ViewMode {
+    Welcome,
+    Workspace,
 }
 
 struct KeelRoot {
@@ -112,6 +122,11 @@ struct KeelRoot {
     show_settings: bool,
     settings_filter: String,
     settings_selected: usize,
+    mode: ViewMode,
+    workspace: Option<Workspace>,
+    recents: RecentWorkspaces,
+    open_path_input: String,
+    focus_handle: FocusHandle,
 }
 
 impl KeelRoot {
@@ -178,6 +193,30 @@ impl KeelRoot {
         cx.notify();
     }
 
+    fn open_workspace_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        match Workspace::open(&path) {
+            Ok(ws) => {
+                self.recents.add_or_touch(&ws);
+                let _ = self.recents.save();
+                self.status = format!("Opened workspace: {}", ws.name);
+                self.workspace = Some(ws);
+                self.mode = ViewMode::Workspace;
+            }
+            Err(e) => {
+                self.status = format!("Open failed: {e}");
+                self.recents.refresh_availability();
+            }
+        }
+        cx.notify();
+    }
+
+    fn remove_recent(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.recents.remove(path);
+        let _ = self.recents.save();
+        self.status = format!("Removed recent: {path}");
+        cx.notify();
+    }
+
     fn filtered_settings(&self) -> Vec<SettingEntry> {
         let f = self.settings_filter.to_lowercase();
         settings_catalog()
@@ -219,9 +258,7 @@ impl KeelRoot {
             return;
         };
         match entry.kind {
-            SettingKind::Theme => {
-                self.cycle_theme(cx);
-            }
+            SettingKind::Theme => self.cycle_theme(cx),
             SettingKind::FontSize => {
                 let cur = self
                     .settings
@@ -251,6 +288,8 @@ impl KeelRoot {
 
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
+        let key_char = event.keystroke.key_char.as_deref().unwrap_or("");
+
         if self.show_settings {
             match key {
                 "escape" => {
@@ -272,9 +311,8 @@ impl KeelRoot {
                     self.settings_selected = 0;
                 }
                 _ => {
-                    let ch = event.keystroke.key_char.as_deref().unwrap_or("");
-                    if ch.len() == 1 {
-                        let c = ch.chars().next().unwrap();
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
                         if c.is_alphanumeric() || c == '.' || c == '_' || c == ' ' {
                             self.settings_filter.push(c);
                             self.settings_selected = 0;
@@ -283,6 +321,44 @@ impl KeelRoot {
                 }
             }
             cx.notify();
+            return;
+        }
+
+        if matches!(self.mode, ViewMode::Welcome) {
+            match key {
+                "enter" => {
+                    let p = self.open_path_input.trim().to_string();
+                    if !p.is_empty() {
+                        self.open_workspace_path(PathBuf::from(p), cx);
+                    }
+                }
+                "backspace" => {
+                    self.open_path_input.pop();
+                    cx.notify();
+                }
+                "escape" => {
+                    self.open_path_input.clear();
+                    cx.notify();
+                }
+                _ => {
+                    if key == "," {
+                        self.show_settings = true;
+                        self.settings_filter.clear();
+                        self.settings_selected = 0;
+                        self.status = "Settings opened".to_string();
+                        cx.notify();
+                    } else if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.open_path_input.push(c);
+                            cx.notify();
+                        }
+                    } else if key == "space" {
+                        self.open_path_input.push(' ');
+                        cx.notify();
+                    }
+                }
+            }
             return;
         }
 
@@ -298,13 +374,157 @@ impl KeelRoot {
             self.settings_selected = 0;
             self.status = "Settings opened".to_string();
             cx.notify();
+        } else if key.eq_ignore_ascii_case("w") {
+            self.mode = ViewMode::Welcome;
+            self.status = "Welcome screen".to_string();
+            cx.notify();
         }
+    }
+
+    fn render_settings_panel(&self, panel_bg: Rgba) -> impl IntoElement {
+        let entries = self.filtered_settings();
+        let filter = self.settings_filter.clone();
+        let selected = self.settings_selected;
+        let mut panel = div()
+            .mt(px(12.0))
+            .p(px(12.0))
+            .bg(rgb(((panel_bg.r as u32) << 16)
+                | ((panel_bg.g as u32) << 8)
+                | panel_bg.b as u32))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child("Settings (Esc close, Up/Down select, Enter change, type to filter)")
+            .child(format!("Filter: {filter}"));
+        for (i, entry) in entries.iter().enumerate() {
+            let value = self.current_setting_value(entry);
+            let prefix = if i == selected { "> " } else { "  " };
+            panel = panel.child(format!(
+                "{prefix}[{}] {} = {}",
+                entry.category, entry.key, value
+            ));
+        }
+        if entries.is_empty() {
+            panel = panel.child("  (no matching settings)");
+        }
+        panel
+    }
+
+    fn render_welcome(
+        &mut self,
+        cx: &mut Context<Self>,
+        panel_bg: Rgba,
+        fg: Rgba,
+    ) -> impl IntoElement {
+        let status = self.status.clone();
+        let input = self.open_path_input.clone();
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child("Keel")
+            .child("Welcome. Open a folder to start.")
+            .child(format!("Open path: {input}"))
+            .child("Type a path and press Enter to open. Press , for settings.")
+            .child(status)
+            .child(div().mt(px(8.0)).child("Recent workspaces:"));
+
+        let recents = self.recents.entries().to_vec();
+        if recents.is_empty() {
+            col = col.child("  (no recent workspaces)");
+        } else {
+            for (idx, r) in recents.iter().enumerate() {
+                let p = r.path.clone();
+                let p2 = r.path.clone();
+                let unavailable = r.unavailable;
+                let label = if unavailable {
+                    format!("  [unavailable] {} ({})", r.name, r.path)
+                } else {
+                    format!("  {} ({})", r.name, r.path)
+                };
+                let row = div()
+                    .id(SharedString::from(format!("recent-{idx}")))
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(label)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("remove-{idx}")))
+                            .px(px(6.0))
+                            .bg(rgb(((panel_bg.r as u32) << 16)
+                                | ((panel_bg.g as u32) << 8)
+                                | panel_bg.b as u32))
+                            .child("Remove")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                                    this.remove_recent(&p2, cx);
+                                }),
+                            ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                            if !unavailable {
+                                this.open_workspace_path(PathBuf::from(p.clone()), cx);
+                            } else {
+                                this.status = "Recent path unavailable".to_string();
+                                cx.notify();
+                            }
+                        }),
+                    );
+                col = col.child(row);
+            }
+        }
+
+        let _ = fg;
+        col
+    }
+
+    fn render_workspace(&mut self, cx: &mut Context<Self>, fg: Rgba) -> impl IntoElement {
+        let theme = self.active_theme(cx);
+        let name = theme.file.meta.theme_name.clone();
+        let status = self.status.clone();
+        let bg_hex = theme
+            .file
+            .colors
+            .get("background.primary")
+            .cloned()
+            .unwrap_or_else(|| "#1E1E1E".to_string());
+        let ws_name = self
+            .workspace
+            .as_ref()
+            .map(|w| w.name.clone())
+            .unwrap_or_else(|| "(no workspace)".to_string());
+        let fg_rgb = rgb(((fg.r as u32) << 16) | ((fg.g as u32) << 8) | fg.b as u32);
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(format!("Keel - {ws_name}"))
+            .child(format!("Theme: {name}"))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .items_center()
+                    .child(svg().data(ICON_FOLDER).size(px(20.0)).text_color(fg_rgb))
+                    .child("src")
+                    .child(svg().data(ICON_FILE).size(px(20.0)).text_color(fg_rgb))
+                    .child("main.rs"),
+            )
+            .child(format!("background.primary: {bg_hex}"))
+            .child(status)
+            .child("T: theme | C: edit bg | S: save theme | ,: settings | W: welcome")
     }
 }
 
 impl Render for KeelRoot {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.active_theme(cx);
+        let theme = self.active_theme(cx).clone();
         let bg = theme
             .color("background.primary")
             .unwrap_or(Rgba::new(30, 30, 30, 255));
@@ -314,14 +534,6 @@ impl Render for KeelRoot {
         let panel_bg = theme
             .color("background.secondary")
             .unwrap_or(Rgba::new(45, 45, 45, 255));
-        let name = theme.file.meta.theme_name.clone();
-        let status = self.status.clone();
-        let bg_hex = theme
-            .file
-            .colors
-            .get("background.primary")
-            .cloned()
-            .unwrap_or_else(|| "#1E1E1E".to_string());
 
         let font_size = self
             .settings
@@ -329,79 +541,33 @@ impl Render for KeelRoot {
             .and_then(|v| v.as_i64())
             .unwrap_or(14) as f32;
 
-        let mut root =
-            div()
-                .id("root")
-                .size_full()
-                .bg(rgb(((bg.r as u32) << 16)
-                    | ((bg.g as u32) << 8)
-                    | bg.b as u32))
-                .text_color(rgb(((fg.r as u32) << 16)
-                    | ((fg.g as u32) << 8)
-                    | fg.b as u32))
-                .font_family(SharedString::from("JetBrains Mono"))
-                .text_size(px(font_size))
-                .flex()
-                .flex_col()
-                .gap_3()
-                .p(px(24.0))
-                .child(format!("Keel - {name}"))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .items_center()
-                        .child(svg().data(ICON_FOLDER).size(px(20.0)).text_color(rgb(((fg.r
-                            as u32)
-                            << 16)
-                            | ((fg.g as u32) << 8)
-                            | fg.b as u32)))
-                        .child("src")
-                        .child(svg().data(ICON_FILE).size(px(20.0)).text_color(rgb(((fg.r
-                            as u32)
-                            << 16)
-                            | ((fg.g as u32) << 8)
-                            | fg.b as u32)))
-                        .child("main.rs"),
-                )
-                .child(format!("background.primary: {bg_hex}"))
-                .child(status)
-                .child("T: theme | C: edit bg | S: save theme | ,: settings");
+        let mut root = div()
+            .id("root")
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .bg(rgb(((bg.r as u32) << 16)
+                | ((bg.g as u32) << 8)
+                | bg.b as u32))
+            .text_color(rgb(((fg.r as u32) << 16)
+                | ((fg.g as u32) << 8)
+                | fg.b as u32))
+            .font_family(SharedString::from("JetBrains Mono"))
+            .text_size(px(font_size))
+            .flex()
+            .flex_col()
+            .p(px(24.0));
+
+        let content = match self.mode {
+            ViewMode::Welcome => self.render_welcome(cx, panel_bg, fg).into_any_element(),
+            ViewMode::Workspace => self.render_workspace(cx, fg).into_any_element(),
+        };
+        root = root.child(content);
 
         if self.show_settings {
-            let entries = self.filtered_settings();
-            let filter = self.settings_filter.clone();
-            let selected = self.settings_selected;
-            let mut panel = div()
-                .mt(px(12.0))
-                .p(px(12.0))
-                .bg(rgb(((panel_bg.r as u32) << 16)
-                    | ((panel_bg.g as u32) << 8)
-                    | panel_bg.b as u32))
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child("Settings (Esc close, Up/Down select, Enter change, type to filter)")
-                .child(format!("Filter: {filter}"));
-            for (i, entry) in entries.iter().enumerate() {
-                let value = self.current_setting_value(entry);
-                let prefix = if i == selected { "> " } else { "  " };
-                panel = panel.child(format!(
-                    "{prefix}[{}] {} = {}",
-                    entry.category, entry.key, value
-                ));
-            }
-            if entries.is_empty() {
-                panel = panel.child("  (no matching settings)");
-            }
-            root = root.child(panel);
+            root = root.child(self.render_settings_panel(panel_bg));
         }
 
-        root.on_click(cx.listener(|this, _, _window, cx| {
-            this.cycle_theme(cx);
-        }))
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+        root.on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
             this.on_key(event, cx);
         }))
     }
@@ -421,8 +587,8 @@ fn main() {
                 titlebar: None,
                 ..Default::default()
             },
-            |_window, cx| {
-                cx.new(|cx| {
+            |window, cx| {
+                let view = cx.new(|cx| {
                     cx.observe_global::<KeelTheme>(|_this, cx| cx.notify())
                         .detach();
                     let mut settings = SettingsStore::new(
@@ -433,6 +599,12 @@ fn main() {
                     if let Err(e) = settings.load() {
                         status = format!("Settings load error: {e}");
                     }
+
+                    let mut recents = RecentWorkspaces::new(Some(recents_path()));
+                    if let Err(e) = recents.load() {
+                        status = format!("Recents load error: {e}");
+                    }
+
                     let mut root = KeelRoot {
                         themes,
                         index: 0,
@@ -442,8 +614,13 @@ fn main() {
                         show_settings: false,
                         settings_filter: String::new(),
                         settings_selected: 0,
+                        mode: ViewMode::Welcome,
+                        workspace: None,
+                        recents,
+                        open_path_input: String::new(),
+                        focus_handle: cx.focus_handle(),
                     };
-                    // apply theme from settings if present
+
                     if let Some(theme_name) = root
                         .settings
                         .get("theme")
@@ -452,8 +629,18 @@ fn main() {
                     {
                         root.apply_theme_by_name(&theme_name, cx);
                     }
+
+                    // CLI arg: open workspace if provided
+                    let arg = std::env::args().nth(1).map(PathBuf::from);
+                    if let Some(path) = arg {
+                        root.open_workspace_path(path, cx);
+                    }
+
                     root
-                })
+                });
+                let fh = view.read(cx).focus_handle.clone();
+                window.focus(&fh, cx);
+                view
             },
         )
         .expect("failed to open window");
