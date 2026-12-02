@@ -2315,6 +2315,14 @@ name = "keel_actions"
 version = "0.1.0"
 
 [[package]]
+name = "keel_keymap"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "keel_theme"
 version = "0.1.0"
 dependencies = [
