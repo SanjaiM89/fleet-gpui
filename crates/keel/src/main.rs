@@ -191,6 +191,7 @@ enum FileOpKind {
     NewFile,
     NewDir,
     Rename,
+    SaveAs,
 }
 
 impl KeelRoot {
@@ -305,6 +306,10 @@ impl KeelRoot {
         let target = match kind {
             FileOpKind::NewFile | FileOpKind::NewDir => dir.join(&name),
             FileOpKind::Rename => dir.join(&name),
+            FileOpKind::SaveAs => {
+                let p = std::path::PathBuf::from(&name);
+                if p.is_absolute() { p } else { dir.join(&name) }
+            }
         };
         let result = match kind {
             FileOpKind::NewFile => self.filetree.create_file(&target),
@@ -317,12 +322,18 @@ impl KeelRoot {
                     .unwrap_or(target.clone());
                 self.filetree.rename_path(&from, &target)
             }
+            FileOpKind::SaveAs => {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::write(&target, &self.editor.text)
+            }
         };
         match result {
             Ok(_) => {
                 self.status = format!("File op ok: {}", target.display());
                 self.notifications.push(Severity::Info, self.status.clone());
-                if matches!(kind, FileOpKind::NewFile) {
+                if matches!(kind, FileOpKind::NewFile | FileOpKind::SaveAs) {
                     self.open_file_in_editor(target, cx);
                 } else {
                     self.filetree.refresh().ok();
@@ -1156,6 +1167,33 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && key == "tab" {
+            if let Some(g) = self.layout.editor.first_group_mut()
+                && !g.tabs.is_empty()
+            {
+                let cur = g.active_tab.clone();
+                let idx = cur
+                    .as_ref()
+                    .and_then(|id| g.tabs.iter().position(|t| &t.id == id))
+                    .unwrap_or(0);
+                let next = if event.keystroke.modifiers.shift {
+                    if idx == 0 { g.tabs.len() - 1 } else { idx - 1 }
+                } else {
+                    (idx + 1) % g.tabs.len()
+                };
+                let next_id = g.tabs[next].id.clone();
+                g.activate_tab(&next_id);
+                if let Some(tab) = g.tabs.iter().find(|t| t.id == next_id) {
+                    let p = PathBuf::from(&tab.id);
+                    if p.exists() {
+                        self.open_file_in_editor(p, cx);
+                        return;
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
         if ctrl && key == "," {
             self.show_settings = true;
             self.settings_filter.clear();
@@ -1326,6 +1364,22 @@ impl KeelRoot {
                         }
                     }
                     "save-file" => {
+                        self.save_active_file(cx);
+                        return;
+                    }
+                    "save-file-as" => {
+                        self.file_op = Some((
+                            FileOpKind::SaveAs,
+                            self.editor_path
+                                .as_ref()
+                                .map(|p| p.to_string_lossy().to_string())
+                                .unwrap_or_default(),
+                        ));
+                        self.status = "Save as: edit path, Enter save".into();
+                        cx.notify();
+                        return;
+                    }
+                    "save-all" => {
                         self.save_active_file(cx);
                         return;
                     }
@@ -2096,6 +2150,7 @@ impl Render for KeelRoot {
                 FileOpKind::NewFile => "New file",
                 FileOpKind::NewDir => "New folder",
                 FileOpKind::Rename => "Rename",
+                FileOpKind::SaveAs => "Save as",
             };
             root = root.child(
                 div()
