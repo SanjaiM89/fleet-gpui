@@ -154,6 +154,9 @@ struct KeelRoot {
     find_query: String,
     find_results: Vec<keel_search::SearchHit>,
     find_selected: usize,
+    show_run: bool,
+    run_input: String,
+    run_manager: keel_run::RunManager,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -452,6 +455,39 @@ impl KeelRoot {
                     } else if key == "space" {
                         self.find_query.push(' ');
                         self.refresh_find();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        if self.show_run {
+            match key {
+                "escape" => {
+                    self.show_run = false;
+                    self.status = "Run closed".into();
+                }
+                "enter" => {
+                    let cmd = self.run_input.clone();
+                    let cwd = self.workspace.as_ref().map(|w| w.root.clone());
+                    self.run_manager.start("sh", &["-c".to_string(), cmd], cwd);
+                    self.status = "Run started".into();
+                }
+                "backspace" => {
+                    self.run_input.pop();
+                }
+                _ => {
+                    if event.keystroke.modifiers.control && key.eq_ignore_ascii_case("c") {
+                        self.run_manager.stop();
+                        self.status = "Run stopped".into();
+                    } else if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.run_input.push(c);
+                        }
+                    } else if key == "space" {
+                        self.run_input.push(' ');
                     }
                 }
             }
@@ -1117,7 +1153,7 @@ impl KeelRoot {
             .child(editor_col)
             .child(Self::render_layout_node(&self.layout.editor));
 
-        if bottom_visible || self.show_diff {
+        if bottom_visible || self.show_diff || self.show_run {
             let mut panel = div()
                 .border_1()
                 .border_color(rgb(0x444444))
@@ -1125,7 +1161,29 @@ impl KeelRoot {
                 .flex()
                 .flex_col()
                 .gap_0();
-            if self.show_diff {
+            if self.show_run {
+                let (st, out) = self.run_manager.snapshot();
+                let st_s = match st {
+                    keel_run::RunState::Idle => "idle".to_string(),
+                    keel_run::RunState::Running => "running".to_string(),
+                    keel_run::RunState::Finished(c) => format!("exit {c}"),
+                    keel_run::RunState::Failed(e) => format!("failed: {e}"),
+                };
+                panel = panel.child(format!(
+                    "Run (Ctrl+Shift+R toggle, Enter run, Ctrl+C stop) [{st_s}]"
+                ));
+                panel = panel.child(format!("> {}", self.run_input));
+                for line in out
+                    .lines()
+                    .rev()
+                    .take(200)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                {
+                    panel = panel.child(line.to_string());
+                }
+            } else if self.show_diff {
                 panel = panel.child(format!(
                     "Diff ({} lines, Ctrl+Shift+D toggle)",
                     self.diff_lines.len()
@@ -1387,6 +1445,9 @@ fn main() {
                         find_query: String::new(),
                         find_results: Vec::new(),
                         find_selected: 0,
+                        show_run: false,
+                        run_input: String::new(),
+                        run_manager: keel_run::RunManager::new(),
                     };
                     root.refresh_git_status();
 
