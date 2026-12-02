@@ -2,6 +2,10 @@
 
 This file records where reference assets were imported from, what was reconstructed, and open license decisions. Source citations for behavior live here and in `docs/MAPPING.md`, never in code comments (L5).
 
+## Porting policy (P0.8)
+
+We read Fleet to learn behaviour; we implement idiomatic Rust/GPUI; we do not translate JVM structure.
+
 ## Reference root
 
 - `FLEET_REF=/home/sanjaim/Desktop/Projects/REV---jetbrains_fleet` (read-only, not modified)
