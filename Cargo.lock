@@ -2307,6 +2307,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "keel_theme",
+ "serde_json",
 ]
 
 [[package]]

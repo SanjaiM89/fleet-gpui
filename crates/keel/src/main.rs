@@ -2,7 +2,8 @@ use gpui::{
     App, Bounds, Context, InteractiveElement, KeyDownEvent, StatefulInteractiveElement, Window,
     WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
 };
-use keel_theme::{ThemeFile, theme_global::KeelTheme};
+use keel_theme::{Rgba, ThemeFile, theme_global::KeelTheme};
+use std::path::PathBuf;
 
 const DARK: &str = include_str!("../../../assets/imported/themes/dark.json");
 const DARK_PURPLE: &str = include_str!("../../../assets/imported/themes/dark_purple.json");
@@ -22,9 +23,18 @@ fn bundled_themes() -> Vec<KeelTheme> {
     .collect()
 }
 
+fn save_path() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".config/keel/edited-theme.json")
+}
+
 struct KeelRoot {
     themes: Vec<KeelTheme>,
     index: usize,
+    edit_color_index: usize,
+    status: String,
 }
 
 impl KeelRoot {
@@ -36,6 +46,41 @@ impl KeelRoot {
         self.index = (self.index + 1) % self.themes.len();
         let next = self.themes[self.index].clone();
         cx.set_global(next);
+        self.status = format!("Switched to {}", self.active_theme(cx).file.meta.theme_name);
+        cx.notify();
+    }
+
+    fn cycle_background_color(&mut self, cx: &mut Context<Self>) {
+        let palette = [
+            "#1E1E1E", "#2D2A3E", "#1F3A2E", "#3A1F1F", "#FFFFFF", "#0B0D10",
+        ];
+        self.edit_color_index = (self.edit_color_index + 1) % palette.len();
+        let chosen = palette[self.edit_color_index].to_string();
+
+        let mut current = cx.global::<KeelTheme>().clone();
+        current
+            .file
+            .colors
+            .insert("background.primary".to_string(), chosen.clone());
+        current.colors = keel_theme::resolve_theme_colors(&current.file);
+        cx.set_global(current);
+        self.status = format!("background.primary = {chosen}");
+        cx.notify();
+    }
+
+    fn save_theme(&mut self, cx: &mut Context<Self>) {
+        let theme = cx.global::<KeelTheme>().clone();
+        let path = save_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match serde_json::to_string_pretty(&theme.file) {
+            Ok(json) => match std::fs::write(&path, json) {
+                Ok(_) => self.status = format!("Saved to {}", path.display()),
+                Err(e) => self.status = format!("Save failed: {e}"),
+            },
+            Err(e) => self.status = format!("Serialize failed: {e}"),
+        }
         cx.notify();
     }
 }
@@ -45,11 +90,18 @@ impl Render for KeelRoot {
         let theme = self.active_theme(cx);
         let bg = theme
             .color("background.primary")
-            .unwrap_or(keel_theme::Rgba::new(30, 30, 30, 255));
+            .unwrap_or(Rgba::new(30, 30, 30, 255));
         let fg = theme
             .color("text.primary")
-            .unwrap_or(keel_theme::Rgba::new(255, 255, 255, 255));
+            .unwrap_or(Rgba::new(255, 255, 255, 255));
         let name = theme.file.meta.theme_name.clone();
+        let status = self.status.clone();
+        let bg_hex = theme
+            .file
+            .colors
+            .get("background.primary")
+            .cloned()
+            .unwrap_or_else(|| "#1E1E1E".to_string());
 
         div()
             .id("root")
@@ -61,9 +113,14 @@ impl Render for KeelRoot {
                 | ((fg.g as u32) << 8)
                 | fg.b as u32))
             .flex()
+            .flex_col()
+            .gap_2()
             .items_center()
             .justify_center()
-            .child(format!("Keel - {name} (click or press T to switch theme)"))
+            .child(format!("Keel - {name}"))
+            .child(format!("background.primary: {bg_hex}"))
+            .child(status)
+            .child("Click/T: switch theme | C: edit background.primary | S: save theme")
             .on_click(cx.listener(|this, _, _window, cx| {
                 this.cycle_theme(cx);
             }))
@@ -71,6 +128,10 @@ impl Render for KeelRoot {
                 let key = event.keystroke.key.as_str();
                 if key.eq_ignore_ascii_case("t") {
                     this.cycle_theme(cx);
+                } else if key.eq_ignore_ascii_case("c") {
+                    this.cycle_background_color(cx);
+                } else if key.eq_ignore_ascii_case("s") {
+                    this.save_theme(cx);
                 }
             }))
     }
@@ -93,7 +154,12 @@ fn main() {
                 cx.new(|cx| {
                     cx.observe_global::<KeelTheme>(|_this, cx| cx.notify())
                         .detach();
-                    KeelRoot { themes, index: 0 }
+                    KeelRoot {
+                        themes,
+                        index: 0,
+                        edit_color_index: 0,
+                        status: "Ready".to_string(),
+                    }
                 })
             },
         )

@@ -10,3 +10,4 @@ anyhow.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 keel_theme = { path = "../keel_theme" }
+serde_json.workspace = true
