@@ -351,6 +351,17 @@ impl KeelRoot {
         }
     }
 
+    fn replace_all_matches(&mut self) {
+        if self.editor_find_query.is_empty() {
+            return;
+        }
+        let q = self.editor_find_query.clone();
+        let r = self.editor_replace_query.clone();
+        self.editor.text = self.editor.text.replace(&q, &r);
+        self.editor.cursor = self.editor.cursor.min(self.editor.text.len());
+        self.editor.selection_anchor = None;
+        self.refresh_editor_find();
+    }
     fn replace_current_match(&mut self) {
         if let Some(pos) = self
             .editor_find_matches
@@ -682,7 +693,11 @@ impl KeelRoot {
                 }
                 "enter" => {
                     if self.show_editor_replace && self.editor_find_focus_replace {
-                        self.replace_current_match();
+                        if event.keystroke.modifiers.shift {
+                            self.replace_all_matches();
+                        } else {
+                            self.replace_current_match();
+                        }
                     } else if !self.editor_find_matches.is_empty() {
                         self.editor_find_index =
                             (self.editor_find_index + 1) % self.editor_find_matches.len();
