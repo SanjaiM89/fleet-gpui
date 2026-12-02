@@ -1990,6 +1990,15 @@ impl Render for KeelRoot {
                     .child(format!("{label}: {input}  (Enter apply, Esc cancel)")),
             );
         }
+        let cursor = self.editor.cursor.min(self.editor.text.len());
+        let before = &self.editor.text[..cursor];
+        let ln = before.bytes().filter(|b| *b == b'\n').count() + 1;
+        let col = before
+            .rsplit('\n')
+            .next()
+            .map(|s| s.chars().count() + 1)
+            .unwrap_or(1);
+        root = root.child(format!("Status: {} | Ln {} Col {}", self.status, ln, col));
         let mut notif_col = div().flex().flex_col().gap_1();
         let active: Vec<_> = self.notifications.active().collect();
         for n in active.iter().rev().take(3) {
