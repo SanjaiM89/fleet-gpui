@@ -2369,6 +2369,7 @@ dependencies = [
  "keel_git",
  "keel_layout",
  "keel_local_history",
+ "keel_lsp",
  "keel_markdown",
  "keel_notifications",
  "keel_run",

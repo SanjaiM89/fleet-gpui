@@ -159,6 +159,7 @@ struct KeelRoot {
     run_manager: keel_run::RunManager,
     show_terminal: bool,
     terminal: Option<keel_terminal::TerminalSession>,
+    lsp: Option<keel_lsp::LspClient>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -231,6 +232,26 @@ impl KeelRoot {
             return;
         }
         self.find_results = keel_search::search_in_path(&ws.root, &self.find_query, 200);
+    }
+
+    fn ensure_lsp_for(&mut self, path: &std::path::Path) {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext != "rs" {
+            return;
+        }
+        if self.lsp.is_some() {
+            return;
+        }
+        let root_uri = self
+            .workspace
+            .as_ref()
+            .map(|w| format!("file://{}", w.root.display()))
+            .unwrap_or_else(|| "file:///".to_string());
+        if let Ok(client) = keel_lsp::LspClient::spawn("rust-analyzer", &[]) {
+            let _ = client.initialize(&root_uri);
+            self.lsp = Some(client);
+            self.status = "LSP: rust-analyzer started".to_string();
+        }
     }
     fn refresh_diff(&mut self) {
         self.diff_lines.clear();
@@ -1060,8 +1081,14 @@ impl KeelRoot {
                 }
             }
         }
-        self.selected_file = Some(path);
+        self.selected_file = Some(path.clone());
         self.refresh_diff();
+        self.ensure_lsp_for(&path);
+        if let Some(lsp) = &self.lsp {
+            let uri = format!("file://{}", path.display());
+            let lang = path.extension().and_then(|e| e.to_str()).unwrap_or("text");
+            let _ = lsp.did_open(&uri, lang, &self.editor.text);
+        }
         cx.notify();
     }
 
@@ -1195,9 +1222,10 @@ impl KeelRoot {
             .flex_1()
             .gap_2()
             .child(format!(
-                "Keel - {ws_name}  |  Theme: {name}  |  Git: {} ({})  |  MD Preview: {} (Ctrl+Shift+M)",
+                "Keel - {ws_name}  |  Theme: {name}  |  Git: {} ({})  |  LSP diags: {}  |  MD Preview: {} (Ctrl+Shift+M)",
                 self.git_status.branch.as_deref().unwrap_or("-"),
                 self.git_status.entries.len(),
+                self.lsp.as_ref().map(|l| l.diagnostics.lock().unwrap().len()).unwrap_or(0),
                 if self.show_markdown_preview { "on" } else { "off" }
             ))
             .child(editor_col)
@@ -1517,6 +1545,7 @@ fn main() {
                         run_manager: keel_run::RunManager::new(),
                         show_terminal: false,
                         terminal: None,
+                        lsp: None,
                     };
                     root.refresh_git_status();
 
