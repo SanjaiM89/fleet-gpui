@@ -2306,6 +2306,7 @@ dependencies = [
  "anyhow",
  "gpui",
  "gpui_platform",
+ "keel_actions",
  "keel_editor",
  "keel_filetree",
  "keel_layout",

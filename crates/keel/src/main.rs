@@ -136,6 +136,17 @@ struct KeelRoot {
     selected_file: Option<PathBuf>,
     editor: EditorBuffer,
     editor_path: Option<PathBuf>,
+    show_goto: bool,
+    goto_query: String,
+    goto_results: Vec<String>,
+    goto_mode: GotoMode,
+    goto_selected: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GotoMode {
+    File,
+    Action,
 }
 
 impl KeelRoot {
@@ -302,6 +313,49 @@ impl KeelRoot {
         let key = event.keystroke.key.as_str();
         let key_char = event.keystroke.key_char.as_deref().unwrap_or("");
 
+        if self.show_goto {
+            match key {
+                "escape" => {
+                    self.show_goto = false;
+                    self.status = "Goto closed".into();
+                }
+                "up" => {
+                    self.goto_selected = self.goto_selected.saturating_sub(1);
+                }
+                "down" => {
+                    if !self.goto_results.is_empty() {
+                        self.goto_selected =
+                            (self.goto_selected + 1).min(self.goto_results.len() - 1);
+                    }
+                }
+                "enter" => {
+                    self.activate_goto(cx);
+                    return;
+                }
+                "backspace" => {
+                    self.goto_query.pop();
+                    self.goto_selected = 0;
+                    self.refresh_goto_results();
+                }
+                _ => {
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.goto_query.push(c);
+                            self.goto_selected = 0;
+                            self.refresh_goto_results();
+                        }
+                    } else if key == "space" {
+                        self.goto_query.push(' ');
+                        self.goto_selected = 0;
+                        self.refresh_goto_results();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
         if self.show_settings {
             match key {
                 "escape" => {
@@ -416,6 +470,14 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && key.eq_ignore_ascii_case("p") {
+            if event.keystroke.modifiers.shift {
+                self.open_goto(GotoMode::Action, cx);
+            } else {
+                self.open_goto(GotoMode::File, cx);
+            }
+            return;
+        }
         if ctrl && key.eq_ignore_ascii_case("n") {
             let id = format!("tab-{}", self.next_tab);
             self.next_tab += 1;
@@ -474,6 +536,111 @@ impl KeelRoot {
         cx.notify();
     }
 
+    fn open_goto(&mut self, mode: GotoMode, cx: &mut Context<Self>) {
+        self.show_goto = true;
+        self.goto_mode = mode;
+        self.goto_query.clear();
+        self.goto_selected = 0;
+        self.refresh_goto_results();
+        self.status = match mode {
+            GotoMode::File => "Go to file".into(),
+            GotoMode::Action => "Go to action".into(),
+        };
+        cx.notify();
+    }
+
+    fn refresh_goto_results(&mut self) {
+        let q = self.goto_query.to_lowercase();
+        let mut results = Vec::new();
+        match self.goto_mode {
+            GotoMode::File => {
+                if let Some(ws) = &self.workspace {
+                    let mut files = Vec::new();
+                    collect_files(&ws.root, &mut files, 0);
+                    for f in files {
+                        let rel = f
+                            .strip_prefix(&ws.root)
+                            .unwrap_or(&f)
+                            .to_string_lossy()
+                            .to_string();
+                        if q.is_empty() || rel.to_lowercase().contains(&q) {
+                            results.push(rel);
+                        }
+                        if results.len() >= 50 {
+                            break;
+                        }
+                    }
+                }
+            }
+            GotoMode::Action => {
+                for id in keel_actions::load_reference_action_ids().lines() {
+                    let id = id.trim();
+                    if id.is_empty() {
+                        continue;
+                    }
+                    if q.is_empty() || id.to_lowercase().contains(&q) {
+                        results.push(id.to_string());
+                    }
+                    if results.len() >= 50 {
+                        break;
+                    }
+                }
+            }
+        }
+        self.goto_results = results;
+        if self.goto_selected >= self.goto_results.len() {
+            self.goto_selected = 0;
+        }
+    }
+
+    fn activate_goto(&mut self, cx: &mut Context<Self>) {
+        let Some(sel) = self.goto_results.get(self.goto_selected).cloned() else {
+            return;
+        };
+        match self.goto_mode {
+            GotoMode::File => {
+                if let Some(ws) = &self.workspace {
+                    let path = ws.root.join(sel);
+                    self.show_goto = false;
+                    self.open_file_in_editor(path, cx);
+                    return;
+                }
+            }
+            GotoMode::Action => {
+                self.status = format!("Action: {sel} (not bound)");
+                self.show_goto = false;
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_goto_panel(&self, panel_bg: Rgba) -> impl IntoElement {
+        let mut panel = div()
+            .mt(px(12.0))
+            .p(px(12.0))
+            .bg(rgb(((panel_bg.r as u32) << 16)
+                | ((panel_bg.g as u32) << 8)
+                | panel_bg.b as u32))
+            .flex()
+            .flex_col()
+            .gap_1();
+        let mode = match self.goto_mode {
+            GotoMode::File => "Files",
+            GotoMode::Action => "Actions",
+        };
+        panel = panel.child(format!(
+            "Go to {mode} (Esc close, Enter open, type to filter)"
+        ));
+        panel = panel.child(format!("Query: {}", self.goto_query));
+        for (i, r) in self.goto_results.iter().enumerate() {
+            let prefix = if i == self.goto_selected { "> " } else { "  " };
+            panel = panel.child(format!("{prefix}{r}"));
+        }
+        if self.goto_results.is_empty() {
+            panel = panel.child("  (no results)");
+        }
+        panel
+    }
     fn render_settings_panel(&self, panel_bg: Rgba) -> impl IntoElement {
         let entries = self.filtered_settings();
         let filter = self.settings_filter.clone();
@@ -795,7 +962,7 @@ impl KeelRoot {
             .size_full()
             .child(body)
             .child(status)
-            .child("Ctrl+S: save | Ctrl+Z/Y: undo/redo | Ctrl+L/R/B: panels | Ctrl+N: tab | Ctrl+W: welcome | Ctrl+,: settings | Alt+T/C: theme")
+            .child("Ctrl+S: save | Ctrl+P: goto file | Ctrl+Shift+P: actions | Ctrl+Z/Y: undo/redo | Ctrl+L/R/B: panels | Ctrl+W: welcome | Ctrl+,: settings")
     }
 }
 
@@ -843,6 +1010,9 @@ impl Render for KeelRoot {
         if self.show_settings {
             root = root.child(self.render_settings_panel(panel_bg));
         }
+        if self.show_goto {
+            root = root.child(self.render_goto_panel(panel_bg));
+        }
 
         root.on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
             this.on_key(event, cx);
@@ -850,6 +1020,32 @@ impl Render for KeelRoot {
     }
 }
 
+fn collect_files(dir: &PathBuf, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "target" || name == "node_modules" {
+            continue;
+        }
+        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if is_dir {
+            collect_files(&p, out, depth + 1);
+        } else {
+            out.push(p);
+        }
+        if out.len() >= 1000 {
+            return;
+        }
+    }
+}
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         load_fonts(cx);
@@ -902,6 +1098,11 @@ fn main() {
                         selected_file: None,
                         editor: EditorBuffer::new(String::new()),
                         editor_path: None,
+                        show_goto: false,
+                        goto_query: String::new(),
+                        goto_results: Vec::new(),
+                        goto_mode: GotoMode::File,
+                        goto_selected: 0,
                     };
 
                     if let Some(theme_name) = root
