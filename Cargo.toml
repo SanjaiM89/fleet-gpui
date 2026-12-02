@@ -6,6 +6,7 @@ members = [
   "crates/keel_actions",
   "crates/keel_keymap",
   "crates/keel_settings",
+  "crates/keel_workspace",
 ]
 
 [workspace.package]
