@@ -1,3 +1,4 @@
+use gpui::img;
 use gpui::{
     App, Bounds, Context, FocusHandle, InteractiveElement, KeyDownEvent, MouseButton,
     MouseDownEvent, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
@@ -143,6 +144,7 @@ struct KeelRoot {
     goto_mode: GotoMode,
     goto_selected: usize,
     notifications: NotificationCenter,
+    image_path: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -799,8 +801,36 @@ impl KeelRoot {
                 title: name,
             });
         }
-        self.selected_file = Some(path.clone());
-        self.status = format!("Opened {}", path.display());
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let is_image = matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
+        );
+        self.image_path = None;
+        if is_image {
+            self.editor = EditorBuffer::new(String::new());
+            self.editor_path = Some(path.clone());
+            self.image_path = Some(path.clone());
+            self.status = format!("Opened image {}", path.display());
+        } else {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    self.editor = EditorBuffer::new(text);
+                    self.editor_path = Some(path.clone());
+                    self.status = format!("Opened {}", path.display());
+                }
+                Err(e) => {
+                    self.editor = EditorBuffer::new(String::new());
+                    self.editor_path = Some(path.clone());
+                    self.status = format!("Open error: {e}");
+                }
+            }
+        }
+        self.selected_file = Some(path);
         cx.notify();
     }
 
@@ -856,46 +886,52 @@ impl KeelRoot {
             .p(px(8.0))
             .gap_0();
         editor_col = editor_col.child(format!("File: {file_label}"));
-        let text = self.editor.text.clone();
-        let cursor = self.editor.cursor.min(text.len());
-        let hl_lines = keel_editor::highlight::highlight(&text, self.editor_path.as_deref());
-        let mut line_start = 0usize;
-        let raw_lines: Vec<&str> = text.split('\n').collect();
-        for (i, line) in raw_lines.iter().enumerate() {
-            let line_end = line_start + line.len();
-            let mut row = div().flex().flex_row();
-            row = row.child(format!("{:>4} ", i + 1));
-            let spans = hl_lines.get(i).cloned().unwrap_or_default();
-            let cursor_in_line = cursor >= line_start && cursor <= line_end;
-            let rel = if cursor_in_line {
-                cursor - line_start
-            } else {
-                usize::MAX
-            };
-            let mut col_off = 0usize;
-            for sp in &spans {
-                let mut t = sp.text.clone();
-                let span_end = col_off + t.len();
-                if cursor_in_line && rel >= col_off && rel <= span_end {
-                    let r = rel - col_off;
-                    if r <= t.len() {
-                        t.insert(r, '|');
+        if let Some(img_path) = &self.image_path {
+            let meta = std::fs::metadata(img_path).map(|m| m.len()).unwrap_or(0);
+            editor_col = editor_col.child(format!("Size: {meta} bytes"));
+            editor_col = editor_col.child(img(img_path.clone()).max_w(px(800.0)).max_h(px(600.0)));
+        } else {
+            let text = self.editor.text.clone();
+            let cursor = self.editor.cursor.min(text.len());
+            let hl_lines = keel_editor::highlight::highlight(&text, self.editor_path.as_deref());
+            let mut line_start = 0usize;
+            let raw_lines: Vec<&str> = text.split('\n').collect();
+            for (i, line) in raw_lines.iter().enumerate() {
+                let line_end = line_start + line.len();
+                let mut row = div().flex().flex_row();
+                row = row.child(format!("{:>4} ", i + 1));
+                let spans = hl_lines.get(i).cloned().unwrap_or_default();
+                let cursor_in_line = cursor >= line_start && cursor <= line_end;
+                let rel = if cursor_in_line {
+                    cursor - line_start
+                } else {
+                    usize::MAX
+                };
+                let mut col_off = 0usize;
+                for sp in &spans {
+                    let mut t = sp.text.clone();
+                    let span_end = col_off + t.len();
+                    if cursor_in_line && rel >= col_off && rel <= span_end {
+                        let r = rel - col_off;
+                        if r <= t.len() {
+                            t.insert(r, '|');
+                        }
                     }
+                    let color = rgb(((sp.color.r as u32) << 16)
+                        | ((sp.color.g as u32) << 8)
+                        | sp.color.b as u32);
+                    row = row.child(div().text_color(color).child(t));
+                    col_off = span_end;
                 }
-                let color = rgb(((sp.color.r as u32) << 16)
-                    | ((sp.color.g as u32) << 8)
-                    | sp.color.b as u32);
-                row = row.child(div().text_color(color).child(t));
-                col_off = span_end;
+                if spans.is_empty() && cursor_in_line {
+                    row = row.child("|");
+                }
+                editor_col = editor_col.child(row);
+                line_start = line_end + 1;
             }
-            if spans.is_empty() && cursor_in_line {
-                row = row.child("|");
+            if text.is_empty() {
+                editor_col = editor_col.child("   1 |");
             }
-            editor_col = editor_col.child(row);
-            line_start = line_end + 1;
-        }
-        if text.is_empty() {
-            editor_col = editor_col.child("   1 |");
         }
 
         let mut center = div()
@@ -1147,6 +1183,7 @@ fn main() {
                         goto_mode: GotoMode::File,
                         goto_selected: 0,
                         notifications: NotificationCenter::new(),
+                        image_path: None,
                     };
 
                     if let Some(theme_name) = root
