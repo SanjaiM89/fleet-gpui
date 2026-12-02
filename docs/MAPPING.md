@@ -7,3 +7,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `fleet.themes/fleet/themes/*.json`, `fleet.frontend/fleet/frontend/theme/` | `crates/keel_theme` | `docs/specs/theme_loader.md` | DONE | P1.1 theme JSON loader; round-trip for dark/dark_purple/light |
 | `fleet.themes/.../ThemeLoaderKt.java`, `ColorSerializerKt.java` | `crates/keel_theme` | `docs/specs/theme_palette.md` | DONE | P1.2 palette resolution; snapshots in crates/keel_theme/snapshots |
 | `fleet.themes/.../DynamicThemesKt.java`, `AccentColor.java` | `crates/keel_theme/src/accent.rs` | `docs/specs/theme_accent.md` | DONE | P1.3 accent palettes/helpers |
+| `fleet.frontend/fleet/frontend/theme/ThemesKt.java` | `crates/keel_theme/src/theme_global.rs`, `crates/keel/src/main.rs` | `docs/specs/theme_provider.md` | DONE | P1.4 GPUI global theme provider, live switch |

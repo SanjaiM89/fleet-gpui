@@ -14,9 +14,9 @@ We read Fleet to learn behaviour; we implement idiomatic Rust/GPUI; we do not tr
 
 | Asset | FLEET_REF path | License/notes | Status |
 |---|---|---|---|
-| Themes (3) | `reconstructed/src/fleet.themes/fleet/themes/dark.json` | Inspect before import; treat as reference data, record provenance | NOT IMPORTED YET |
-| Themes (3) | `reconstructed/src/fleet.themes/fleet/themes/dark_purple.json` | same | NOT IMPORTED YET |
-| Themes (3) | `reconstructed/src/fleet.themes/fleet/themes/light.json` | same | NOT IMPORTED YET |
+| Themes (3) | `reconstructed/src/fleet.themes/fleet/themes/dark.json` | reference data; imported with provenance | IMPORTED to `assets/imported/themes/dark.json` (P1.4) |
+| Themes (3) | `reconstructed/src/fleet.themes/fleet/themes/dark_purple.json` | reference data; imported with provenance | IMPORTED to `assets/imported/themes/dark_purple.json` (P1.4) |
+| Themes (3) | `reconstructed/src/fleet.themes/fleet/themes/light.json` | reference data; imported with provenance | IMPORTED to `assets/imported/themes/light.json` (P1.4) |
 | Keymap - Fleet | `reconstructed/src/fleet.plugins.keymap.frontend/fleet/keymap/fleet.json` | reference data | NOT IMPORTED YET |
 | Keymap - IntelliJ | `reconstructed/src/fleet.plugins.keymap.frontend/fleet/keymap/intellij.json` | reference data | NOT IMPORTED YET |
 | Keymap - Visual Studio | `reconstructed/src/fleet.plugins.keymap.frontend/fleet/keymap/visual-studio.json` | reference data | NOT IMPORTED YET |

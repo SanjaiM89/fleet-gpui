@@ -2306,12 +2306,14 @@ dependencies = [
  "anyhow",
  "gpui",
  "gpui_platform",
+ "keel_theme",
 ]
 
 [[package]]
 name = "keel_theme"
 version = "0.1.0"
 dependencies = [
+ "gpui",
  "serde",
  "serde_json",
 ]
