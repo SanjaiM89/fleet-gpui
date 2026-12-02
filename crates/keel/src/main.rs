@@ -1729,10 +1729,21 @@ impl KeelRoot {
             let hl_lines = keel_editor::highlight::highlight(&text, self.editor_path.as_deref());
             let mut line_start = 0usize;
             let raw_lines: Vec<&str> = text.split('\n').collect();
+            let diags: Vec<keel_lsp::Diagnostic> = self
+                .lsp
+                .as_ref()
+                .map(|l| l.diagnostics.lock().unwrap().clone())
+                .unwrap_or_default();
             for (i, line) in raw_lines.iter().enumerate() {
                 let line_end = line_start + line.len();
                 let mut row = div().flex().flex_row();
-                row = row.child(format!("{:>4} ", i + 1));
+                let has_diag = diags.iter().any(|d| d.line == i as u32);
+                let ln_label = if has_diag {
+                    format!("{:>4}! ", i + 1)
+                } else {
+                    format!("{:>4}  ", i + 1)
+                };
+                row = row.child(ln_label);
                 let spans = hl_lines.get(i).cloned().unwrap_or_default();
                 let cursor_in_line = cursor >= line_start && cursor <= line_end;
                 let rel = if cursor_in_line {
@@ -1884,7 +1895,19 @@ impl KeelRoot {
                         panel.child(div().text_color(color).child(format!("{prefix}{}", l.text)));
                 }
             } else {
-                panel = panel.child("Bottom Panel");
+                let diags: Vec<keel_lsp::Diagnostic> = self
+                    .lsp
+                    .as_ref()
+                    .map(|l| l.diagnostics.lock().unwrap().clone())
+                    .unwrap_or_default();
+                if diags.is_empty() {
+                    panel = panel.child("Bottom Panel");
+                } else {
+                    panel = panel.child(format!("Diagnostics ({})", diags.len()));
+                    for d in diags.iter().take(20) {
+                        panel = panel.child(format!("  Ln {}: {}", d.line + 1, d.message));
+                    }
+                }
             }
             center = center.child(panel);
         }
