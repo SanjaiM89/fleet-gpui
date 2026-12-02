@@ -167,12 +167,20 @@ struct KeelRoot {
     editor_find_query: String,
     editor_find_matches: Vec<usize>,
     editor_find_index: usize,
+    file_op: Option<(FileOpKind, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GotoMode {
     File,
     Action,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileOpKind {
+    NewFile,
+    NewDir,
+    Rename,
 }
 
 impl KeelRoot {
@@ -261,6 +269,64 @@ impl KeelRoot {
         }
     }
 
+    fn execute_file_op(&mut self, cx: &mut Context<Self>) {
+        let Some((kind, name)) = self.file_op.take() else {
+            return;
+        };
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            self.status = "File operation cancelled (empty name)".into();
+            return;
+        }
+        let base = self
+            .selected_file
+            .clone()
+            .or(self.editor_path.clone())
+            .or_else(|| self.workspace.as_ref().map(|w| w.root.clone()));
+        let Some(base) = base else {
+            self.status = "No workspace".into();
+            return;
+        };
+        let dir = if base.is_dir() {
+            base
+        } else {
+            base.parent().map(|p| p.to_path_buf()).unwrap_or(base)
+        };
+        let target = match kind {
+            FileOpKind::NewFile | FileOpKind::NewDir => dir.join(&name),
+            FileOpKind::Rename => dir.join(&name),
+        };
+        let result = match kind {
+            FileOpKind::NewFile => self.filetree.create_file(&target),
+            FileOpKind::NewDir => self.filetree.create_dir(&target),
+            FileOpKind::Rename => {
+                let from = self
+                    .selected_file
+                    .clone()
+                    .or(self.editor_path.clone())
+                    .unwrap_or(target.clone());
+                self.filetree.rename_path(&from, &target)
+            }
+        };
+        match result {
+            Ok(_) => {
+                self.status = format!("File op ok: {}", target.display());
+                self.notifications.push(Severity::Info, self.status.clone());
+                if matches!(kind, FileOpKind::NewFile) {
+                    self.open_file_in_editor(target, cx);
+                } else {
+                    self.filetree.refresh().ok();
+                    cx.notify();
+                }
+            }
+            Err(e) => {
+                self.status = format!("File op failed: {e}");
+                self.notifications
+                    .push(Severity::Error, self.status.clone());
+                cx.notify();
+            }
+        }
+    }
     fn activate_history(&mut self, cx: &mut Context<Self>) {
         if let Some(snap) = self.history_snapshots.get(self.history_selected).cloned()
             && let Ok(bytes) = std::fs::read(&snap.path)
@@ -460,6 +526,34 @@ impl KeelRoot {
     fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let key_char = event.keystroke.key_char.as_deref().unwrap_or("");
+
+        if let Some((_, ref mut input)) = self.file_op {
+            match key {
+                "escape" => {
+                    self.file_op = None;
+                    self.status = "File op cancelled".into();
+                }
+                "enter" => {
+                    self.execute_file_op(cx);
+                    return;
+                }
+                "backspace" => {
+                    input.pop();
+                }
+                _ => {
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            input.push(c);
+                        }
+                    } else if key == "space" {
+                        input.push(' ');
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
 
         if self.show_goto {
             match key {
@@ -981,6 +1075,16 @@ impl KeelRoot {
                 }
             }
             GotoMode::Action => {
+                for cmd in [
+                    "keel:new-file",
+                    "keel:new-folder",
+                    "keel:delete-selected",
+                    "keel:rename-selected",
+                ] {
+                    if q.is_empty() || cmd.contains(&q) {
+                        results.push(cmd.to_string());
+                    }
+                }
                 for id in keel_actions::load_reference_action_ids().lines() {
                     let id = id.trim();
                     if id.is_empty() {
@@ -1015,8 +1119,53 @@ impl KeelRoot {
                 }
             }
             GotoMode::Action => {
-                self.status = format!("Action: {sel} (not bound)");
                 self.show_goto = false;
+                match sel.as_str() {
+                    "keel:new-file" => {
+                        self.file_op = Some((FileOpKind::NewFile, String::new()));
+                        self.status = "New file: type name, Enter create, Esc cancel".into();
+                    }
+                    "keel:new-folder" => {
+                        self.file_op = Some((FileOpKind::NewDir, String::new()));
+                        self.status = "New folder: type name, Enter create, Esc cancel".into();
+                    }
+                    "keel:rename-selected" => {
+                        let name = self
+                            .selected_file
+                            .as_ref()
+                            .or(self.editor_path.as_ref())
+                            .and_then(|p| p.file_name())
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("")
+                            .to_string();
+                        self.file_op = Some((FileOpKind::Rename, name));
+                        self.status = "Rename: edit name, Enter apply, Esc cancel".into();
+                    }
+                    "keel:delete-selected" => {
+                        if let Some(path) = self.selected_file.clone().or(self.editor_path.clone())
+                        {
+                            match self.filetree.delete_path(&path) {
+                                Ok(_) => {
+                                    self.status = format!("Deleted {}", path.display());
+                                    self.notifications.push(Severity::Info, self.status.clone());
+                                    if self.editor_path.as_ref() == Some(&path) {
+                                        self.editor = keel_editor::EditorBuffer::new(String::new());
+                                        self.editor_path = None;
+                                        self.image_path = None;
+                                    }
+                                }
+                                Err(e) => {
+                                    self.status = format!("Delete failed: {e}");
+                                    self.notifications
+                                        .push(Severity::Error, self.status.clone());
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        self.status = format!("Action: {sel} (not bound)");
+                    }
+                }
             }
         }
         cx.notify();
@@ -1660,6 +1809,22 @@ impl Render for KeelRoot {
                     )),
             );
         }
+        if let Some((kind, input)) = &self.file_op {
+            let label = match kind {
+                FileOpKind::NewFile => "New file",
+                FileOpKind::NewDir => "New folder",
+                FileOpKind::Rename => "Rename",
+            };
+            root = root.child(
+                div()
+                    .mt(px(8.0))
+                    .p(px(8.0))
+                    .bg(rgb(((panel_bg.r as u32) << 16)
+                        | ((panel_bg.g as u32) << 8)
+                        | panel_bg.b as u32))
+                    .child(format!("{label}: {input}  (Enter apply, Esc cancel)")),
+            );
+        }
         let mut notif_col = div().flex().flex_col().gap_1();
         let active: Vec<_> = self.notifications.active().collect();
         for n in active.iter().rev().take(3) {
@@ -1784,6 +1949,7 @@ fn main() {
                         editor_find_query: String::new(),
                         editor_find_matches: Vec::new(),
                         editor_find_index: 0,
+                        file_op: None,
                     };
                     root.refresh_git_status();
 

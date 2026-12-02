@@ -22,3 +22,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `fleet.lsp/*`, `fleet.plugins.lsp/*` | `crates/keel_lsp` | `docs/specs/lsp_client.md` | DONE | P4.10 LSP client foundation |
 | packaging/AppImage | `scripts/package-appimage.sh`, `packaging/linux/*` | n/a | DONE | P9.4 AppImage scaffold (tool missing) |
 | `fleet.frontend/fleet/frontend/editor/*` find/search | `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.11 in-buffer find foundation |
+| `fleet.plugins.filetree.frontend/*` ops | `crates/keel_filetree`, `crates/keel/src/main.rs` | `docs/specs/file_tree.md` | DONE | P4.12 file tree create/rename/delete foundation |

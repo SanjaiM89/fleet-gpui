@@ -96,6 +96,36 @@ impl FileTree {
         }
         Ok(())
     }
+
+    pub fn create_file(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, "")?;
+        self.refresh()
+    }
+
+    pub fn create_dir(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
+        fs::create_dir_all(path.as_ref())?;
+        self.refresh()
+    }
+
+    pub fn delete_path(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
+        let path = path.as_ref();
+        let meta = fs::symlink_metadata(path)?;
+        if meta.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+        self.refresh()
+    }
+
+    pub fn rename_path(&mut self, from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+        fs::rename(from.as_ref(), to.as_ref())?;
+        self.refresh()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,6 +267,26 @@ mod tests {
         ft.toggle(&root.join("dir")).unwrap();
         let rows = ft.visible_rows();
         assert!(rows.iter().any(|r| r.name == "a.txt"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn create_rename_delete() {
+        let root = tmp("ops");
+        let mut ft = FileTree::new();
+        ft.set_root(&root).unwrap();
+        let f = root.join("a.txt");
+        ft.create_file(&f).unwrap();
+        assert!(f.exists());
+        let f2 = root.join("b.txt");
+        ft.rename_path(&f, &f2).unwrap();
+        assert!(!f.exists());
+        assert!(f2.exists());
+        let d = root.join("sub");
+        ft.create_dir(&d).unwrap();
+        assert!(d.is_dir());
+        ft.delete_path(&f2).unwrap();
+        assert!(!f2.exists());
         let _ = fs::remove_dir_all(root);
     }
 }
