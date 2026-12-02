@@ -2306,6 +2306,7 @@ dependencies = [
  "anyhow",
  "gpui",
  "gpui_platform",
+ "keel_settings",
  "keel_theme",
  "serde_json",
 ]
@@ -2320,6 +2321,14 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "keel_settings"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

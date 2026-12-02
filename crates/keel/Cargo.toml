@@ -11,3 +11,4 @@ gpui.workspace = true
 gpui_platform.workspace = true
 keel_theme = { path = "../keel_theme" }
 serde_json.workspace = true
+keel_settings = { path = "../keel_settings" }
