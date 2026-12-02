@@ -12,3 +12,4 @@
 | P0.8 | DONE | 5520ebae3edd91d3f86e54568893ae3ad2a3d5ce | N/A | PROVENANCE.md updated with porting policy, 2026-12-02 | yes | end of translation policy |
 | P1.1 | DONE | 6a9dc9031e72b07c361ac38c134adcd75151d880 | 3/3 (keel_theme -- theme_round_trip) | `cargo test -p keel_theme -- theme_round_trip` 3 passed; fmt/clippy clean; workspace tests green, 2026-12-02 | yes | Theme JSON loader round-trip |
 | P1.2 | DONE | 6ecd0533a5113bcefb1d37dc0bd8505d2acfd240 | 4/4 (keel_theme total incl palette_resolve) | `cargo test -p keel_theme -- palette_resolve` 1 passed; workspace 4 passed; snapshots committed, 2026-12-02 | yes | Palette indirection + 7-digit hex leniency |
+| P1.3 | DONE | f7624ec7a38e92165f8aca79cc8c2c04f937db4e | 6/6 (keel_theme) | `cargo test -p keel_theme` 6 passed (tint_math, accent_golden_values); fmt/clippy clean, 2026-12-02 | yes | 8 accent variants from reference; golden values 5 keys x 2 themes |

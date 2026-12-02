@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod accent;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemeMeta {
@@ -63,6 +65,21 @@ pub struct Rgba {
 impl Rgba {
     pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
+    }
+
+    pub fn with_alpha(self, alpha: u8) -> Self {
+        Self { a: alpha, ..self }
+    }
+
+    pub fn lerp(self, other: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        let lerp_u8 = |a: u8, b: u8| -> u8 { (a as f32 + (b as f32 - a as f32) * t).round() as u8 };
+        Self {
+            r: lerp_u8(self.r, other.r),
+            g: lerp_u8(self.g, other.g),
+            b: lerp_u8(self.b, other.b),
+            a: lerp_u8(self.a, other.a),
+        }
     }
 
     pub fn to_hex(&self) -> String {
@@ -243,6 +260,75 @@ mod tests {
                 snap, expected,
                 "palette resolve snapshot mismatch for {name}"
             );
+        }
+    }
+
+    #[test]
+    fn tint_math() {
+        let c = Rgba::new(10, 20, 30, 255);
+        assert_eq!(c.with_alpha(128), Rgba::new(10, 20, 30, 128));
+        let a = Rgba::new(0, 0, 0, 0);
+        let b = Rgba::new(100, 200, 50, 255);
+        assert_eq!(a.lerp(b, 0.0), a);
+        assert_eq!(a.lerp(b, 1.0), b);
+        let mid = a.lerp(b, 0.5);
+        assert_eq!(mid, Rgba::new(50, 100, 25, 128));
+    }
+
+    #[test]
+    fn accent_golden_values() {
+        use crate::accent::AccentColor;
+        let cases = [
+            (
+                AccentColor::Blue,
+                "Accent_160",
+                Rgba::new(247, 248, 254, 255),
+            ),
+            (AccentColor::Blue, "Accent_90", Rgba::new(8, 112, 228, 255)),
+            (
+                AccentColor::Blue,
+                "AccentTint_60",
+                Rgba::new(8, 112, 228, 153),
+            ),
+            (
+                AccentColor::Blue,
+                "AccentTint_25",
+                Rgba::new(8, 112, 228, 64),
+            ),
+            (
+                AccentColor::Blue,
+                "AccentBackgroundDark",
+                Rgba::new(6, 9, 15, 255),
+            ),
+            (
+                AccentColor::Green,
+                "Accent_160",
+                Rgba::new(245, 250, 245, 255),
+            ),
+            (AccentColor::Green, "Accent_90", Rgba::new(20, 131, 94, 255)),
+            (
+                AccentColor::Green,
+                "AccentTint_60",
+                Rgba::new(20, 131, 94, 153),
+            ),
+            (
+                AccentColor::Green,
+                "AccentTint_25",
+                Rgba::new(20, 131, 94, 64),
+            ),
+            (
+                AccentColor::Green,
+                "AccentBackgroundDark",
+                Rgba::new(6, 10, 8, 255),
+            ),
+        ];
+        for (accent, key, expected) in cases {
+            let pal = accent.palette();
+            let got = pal
+                .get(key)
+                .copied()
+                .unwrap_or_else(|| panic!("missing {key} in {:?}", accent));
+            assert_eq!(got, expected, "{key} in {:?}", accent);
         }
     }
 }
