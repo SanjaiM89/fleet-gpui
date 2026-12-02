@@ -5,3 +5,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | Fleet concept / source path | Keel crate/module | Spec | Status | Notes |
 |---|---|---|---|---|
 | `fleet.themes/fleet/themes/*.json`, `fleet.frontend/fleet/frontend/theme/` | `crates/keel_theme` | `docs/specs/theme_loader.md` | DONE | P1.1 theme JSON loader; round-trip for dark/dark_purple/light |
+| `fleet.themes/.../ThemeLoaderKt.java`, `ColorSerializerKt.java` | `crates/keel_theme` | `docs/specs/theme_palette.md` | DONE | P1.2 palette resolution; snapshots in crates/keel_theme/snapshots |
