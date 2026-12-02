@@ -64,4 +64,4 @@ All crates, binaries, and packages inside this work repo will use the `keel`/`ke
 
 ## AppImage
 
-- Packaging scaffold added (`scripts/package-appimage.sh`, `packaging/linux/keel.desktop`). Release build and AppDir prepared locally on 2026-12-02, but `appimagetool`/`linuxdeploy` not available in environment; `.AppImage` not produced. Gap: install appimagetool and rerun script to emit `dist/keel-<version>-x86_64.AppImage` + sha256.
+- AppImage built locally on 2026-12-02 via `scripts/package-appimage.sh` with `appimagetool` (continuous, APPIMAGE_EXTRACT_AND_RUN=1). Artifact: `dist/keel-0.1.0-x86_64.AppImage`, sha256 `5ddda9dea9d8a97c8b6c72a14c1b4a95850ea60ab0e52502e9d72f89df105a7d`. Artifact is local (gitignored in dist/); rebuild with the script to reproduce.
