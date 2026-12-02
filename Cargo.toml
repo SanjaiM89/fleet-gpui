@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "crates/keel",
   "crates/keel_theme",
+  "crates/keel_actions",
 ]
 
 [workspace.package]
