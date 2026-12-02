@@ -2046,8 +2046,25 @@ impl KeelRoot {
                     self.git_status.branch.as_deref().unwrap_or("-"),
                     self.git_status.entries.len()
                 ));
-                for e in self.git_status.entries.iter().take(20) {
-                    panel = panel.child(format!("{}{} {}", e.x, e.y, e.path));
+                let staged: Vec<_> = self
+                    .git_status
+                    .entries
+                    .iter()
+                    .filter(|e| e.x != ' ' && e.x != '?')
+                    .collect();
+                let unstaged: Vec<_> = self
+                    .git_status
+                    .entries
+                    .iter()
+                    .filter(|e| e.y != ' ' || e.x == '?')
+                    .collect();
+                panel = panel.child(format!("Staged ({}):", staged.len()));
+                for e in staged.iter().take(10) {
+                    panel = panel.child(format!("  {}{} {}", e.x, e.y, e.path));
+                }
+                panel = panel.child(format!("Unstaged ({}):", unstaged.len()));
+                for e in unstaged.iter().take(10) {
+                    panel = panel.child(format!("  {}{} {}", e.x, e.y, e.path));
                 }
                 panel = panel.child(format!("Commit message: {}", self.git_commit_msg));
             } else if self.show_terminal {
