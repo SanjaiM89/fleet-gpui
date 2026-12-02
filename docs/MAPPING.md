@@ -25,3 +25,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `fleet.plugins.filetree.frontend/*` ops | `crates/keel_filetree`, `crates/keel/src/main.rs` | `docs/specs/file_tree.md` | DONE | P4.12 file tree create/rename/delete foundation |
 | `fleet.frontend/fleet/frontend/editor/*` replace | `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.13 in-buffer replace foundation |
 | `fleet.frontend/fleet/frontend/layout/*` persistence | `crates/keel_layout`, `crates/keel/src/main.rs` | `docs/specs/windows_layout.md` | DONE | P4.14 layout persistence foundation |
+| `fleet.plugins.git.frontend/*` commit panel | `crates/keel_git`, `crates/keel/src/main.rs` | `docs/specs/git.md` | DONE | P4.15 git commit panel foundation |

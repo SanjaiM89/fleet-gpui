@@ -175,6 +175,8 @@ struct KeelRoot {
     show_editor_replace: bool,
     editor_replace_query: String,
     editor_find_focus_replace: bool,
+    show_git_panel: bool,
+    git_commit_msg: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -796,6 +798,70 @@ impl KeelRoot {
             return;
         }
 
+        if self.show_git_panel {
+            match key {
+                "escape" => {
+                    self.show_git_panel = false;
+                    self.status = "Git panel closed".into();
+                }
+                "enter" => {
+                    if let Some(ws) = &self.workspace {
+                        let msg = self.git_commit_msg.trim().to_string();
+                        if !msg.is_empty() {
+                            let add = std::process::Command::new("git")
+                                .arg("-C")
+                                .arg(&ws.root)
+                                .args(["add", "-A"])
+                                .output();
+                            if add.as_ref().map(|o| o.status.success()).unwrap_or(false) {
+                                let c = std::process::Command::new("git")
+                                    .arg("-C")
+                                    .arg(&ws.root)
+                                    .args(["commit", "-m", &msg])
+                                    .output();
+                                match c {
+                                    Ok(o) if o.status.success() => {
+                                        self.status = "Git commit ok".into();
+                                        self.git_commit_msg.clear();
+                                        self.refresh_git_status();
+                                    }
+                                    Ok(o) => {
+                                        self.status = format!(
+                                            "Git commit failed: {}",
+                                            String::from_utf8_lossy(&o.stderr)
+                                                .lines()
+                                                .next()
+                                                .unwrap_or("")
+                                        );
+                                    }
+                                    Err(e) => {
+                                        self.status = format!("Git commit failed: {e}");
+                                    }
+                                }
+                            } else {
+                                self.status = "git add failed".into();
+                            }
+                        }
+                    }
+                }
+                "backspace" => {
+                    self.git_commit_msg.pop();
+                }
+                _ => {
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.git_commit_msg.push(c);
+                        }
+                    } else if key == "space" {
+                        self.git_commit_msg.push(' ');
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
         if self.show_run {
             match key {
                 "escape" => {
@@ -929,6 +995,11 @@ impl KeelRoot {
                 let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
                 self.terminal = keel_terminal::TerminalSession::spawn(&shell, 24, 80).ok();
             }
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("g") {
+            self.show_git_panel = !self.show_git_panel;
             cx.notify();
             return;
         }
@@ -1644,7 +1715,12 @@ impl KeelRoot {
             .child(editor_col)
             .child(Self::render_layout_node(&self.layout.editor));
 
-        if bottom_visible || self.show_diff || self.show_run {
+        if bottom_visible
+            || self.show_diff
+            || self.show_run
+            || self.show_terminal
+            || self.show_git_panel
+        {
             let mut panel = div()
                 .border_1()
                 .border_color(rgb(0x444444))
@@ -1652,7 +1728,18 @@ impl KeelRoot {
                 .flex()
                 .flex_col()
                 .gap_0();
-            if self.show_terminal {
+            if self.show_git_panel {
+                panel = panel.child("Git Panel (Ctrl+Shift+G toggle, Enter commit, Esc close)");
+                panel = panel.child(format!(
+                    "Branch: {}  Changed: {}",
+                    self.git_status.branch.as_deref().unwrap_or("-"),
+                    self.git_status.entries.len()
+                ));
+                for e in self.git_status.entries.iter().take(20) {
+                    panel = panel.child(format!("{}{} {}", e.x, e.y, e.path));
+                }
+                panel = panel.child(format!("Commit message: {}", self.git_commit_msg));
+            } else if self.show_terminal {
                 panel = panel.child("Terminal (Ctrl+Shift+T toggle, Esc close)");
                 let out = self
                     .terminal
@@ -2017,6 +2104,8 @@ fn main() {
                         show_editor_replace: false,
                         editor_replace_query: String::new(),
                         editor_find_focus_replace: false,
+                        show_git_panel: false,
+                        git_commit_msg: String::new(),
                     };
                     root.refresh_git_status();
 
