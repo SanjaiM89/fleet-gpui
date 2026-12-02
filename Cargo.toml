@@ -8,6 +8,7 @@ members = [
   "crates/keel_settings",
   "crates/keel_workspace",
   "crates/keel_layout",
+  "crates/keel_filetree",
 ]
 
 [workspace.package]

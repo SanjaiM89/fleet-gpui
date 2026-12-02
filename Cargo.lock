@@ -2306,6 +2306,7 @@ dependencies = [
  "anyhow",
  "gpui",
  "gpui_platform",
+ "keel_filetree",
  "keel_layout",
  "keel_settings",
  "keel_theme",
@@ -2315,6 +2316,10 @@ dependencies = [
 
 [[package]]
 name = "keel_actions"
+version = "0.1.0"
+
+[[package]]
+name = "keel_filetree"
 version = "0.1.0"
 
 [[package]]

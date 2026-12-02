@@ -3,6 +3,7 @@ use gpui::{
     MouseDownEvent, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
     size, svg,
 };
+use keel_filetree::FileTree;
 use keel_layout::{LayoutNode, SplitAxis, Tab, WorkspaceLayout};
 use keel_settings::SettingsStore;
 use keel_theme::{Rgba, ThemeFile, theme_global::KeelTheme};
@@ -130,6 +131,8 @@ struct KeelRoot {
     focus_handle: FocusHandle,
     layout: WorkspaceLayout,
     next_tab: usize,
+    filetree: FileTree,
+    selected_file: Option<PathBuf>,
 }
 
 impl KeelRoot {
@@ -202,6 +205,9 @@ impl KeelRoot {
                 self.recents.add_or_touch(&ws);
                 let _ = self.recents.save();
                 self.status = format!("Opened workspace: {}", ws.name);
+                if let Err(e) = self.filetree.set_root(&ws.root) {
+                    self.status = format!("Opened workspace: {} (file tree error: {e})", ws.name);
+                }
                 self.workspace = Some(ws);
                 self.mode = ViewMode::Workspace;
             }
@@ -562,8 +568,32 @@ impl KeelRoot {
         }
     }
 
+    fn open_file_in_editor(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("file")
+            .to_string();
+        let id = path.to_string_lossy().to_string();
+        if let Some(g) = self.layout.editor.first_group_mut() {
+            g.open_tab(Tab {
+                id: id.clone(),
+                title: name,
+            });
+        }
+        self.selected_file = Some(path.clone());
+        self.status = format!("Opened {}", path.display());
+        cx.notify();
+    }
+
+    fn toggle_filetree_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if let Err(e) = self.filetree.toggle(&path) {
+            self.status = format!("File tree error: {e}");
+        }
+        cx.notify();
+    }
     fn render_workspace(&mut self, cx: &mut Context<Self>, fg: Rgba) -> impl IntoElement {
-        let theme = self.active_theme(cx);
+        let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
         let ws_name = self
@@ -572,6 +602,11 @@ impl KeelRoot {
             .map(|w| w.name.clone())
             .unwrap_or_else(|| "(no workspace)".to_string());
         let fg_rgb = rgb(((fg.r as u32) << 16) | ((fg.g as u32) << 8) | fg.b as u32);
+        let panel_bg = theme
+            .color("background.secondary")
+            .unwrap_or(Rgba::new(45, 45, 45, 255));
+        let panel_bg_rgb =
+            rgb(((panel_bg.r as u32) << 16) | ((panel_bg.g as u32) << 8) | panel_bg.b as u32);
 
         let left_visible = self
             .layout
@@ -620,14 +655,61 @@ impl KeelRoot {
 
         let mut body = div().flex().flex_row().gap_2().flex_1();
         if left_visible {
-            body = body.child(
-                div()
-                    .w(px(220.0))
-                    .border_1()
-                    .border_color(rgb(0x444444))
-                    .p(px(8.0))
-                    .child("Left Panel"),
-            );
+            let mut left = div()
+                .w(px(280.0))
+                .border_1()
+                .border_color(rgb(0x444444))
+                .p(px(8.0))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child("Files");
+            let rows = self.filetree.visible_rows();
+            for (idx, row) in rows.iter().enumerate() {
+                let p = row.path.clone();
+                let p2 = row.path.clone();
+                let is_dir = row.is_dir;
+                let expanded = row.expanded;
+                let indent = row.depth as f32 * 12.0;
+                let icon = if is_dir { ICON_FOLDER } else { ICON_FILE };
+                let name = row.name.clone();
+                let selected = self.selected_file.as_ref() == Some(&row.path);
+                let mut line = div()
+                    .id(SharedString::from(format!("ft-{idx}")))
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .items_center()
+                    .pl(px(indent))
+                    .child(svg().data(icon).size(px(14.0)).text_color(fg_rgb))
+                    .child(format!(
+                        "{}{}",
+                        if is_dir {
+                            if expanded { "▾ " } else { "▸ " }
+                        } else {
+                            ""
+                        },
+                        name
+                    ));
+                if selected {
+                    line = line.bg(panel_bg_rgb);
+                }
+                line = line.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                        if is_dir {
+                            this.toggle_filetree_path(p.clone(), cx);
+                        } else {
+                            this.open_file_in_editor(p2.clone(), cx);
+                        }
+                    }),
+                );
+                left = left.child(line);
+            }
+            if rows.is_empty() {
+                left = left.child("(no workspace)");
+            }
+            body = body.child(left);
         }
         body = body.child(center);
         if right_visible {
@@ -751,6 +833,8 @@ fn main() {
                         focus_handle: cx.focus_handle(),
                         layout: WorkspaceLayout::new_single_group("g1"),
                         next_tab: 1,
+                        filetree: FileTree::new(),
+                        selected_file: None,
                     };
 
                     if let Some(theme_name) = root
