@@ -849,17 +849,40 @@ impl KeelRoot {
         editor_col = editor_col.child(format!("File: {file_label}"));
         let text = self.editor.text.clone();
         let cursor = self.editor.cursor.min(text.len());
+        let hl_lines = keel_editor::highlight::highlight(&text, self.editor_path.as_deref());
         let mut line_start = 0usize;
-        for (i, line) in text.split('\n').enumerate() {
+        let raw_lines: Vec<&str> = text.split('\n').collect();
+        for (i, line) in raw_lines.iter().enumerate() {
             let line_end = line_start + line.len();
-            let mut display = line.to_string();
-            if cursor >= line_start && cursor <= line_end {
-                let rel = cursor - line_start;
-                if rel <= display.len() {
-                    display.insert(rel, '|');
+            let mut row = div().flex().flex_row();
+            row = row.child(format!("{:>4} ", i + 1));
+            let spans = hl_lines.get(i).cloned().unwrap_or_default();
+            let cursor_in_line = cursor >= line_start && cursor <= line_end;
+            let rel = if cursor_in_line {
+                cursor - line_start
+            } else {
+                usize::MAX
+            };
+            let mut col_off = 0usize;
+            for sp in &spans {
+                let mut t = sp.text.clone();
+                let span_end = col_off + t.len();
+                if cursor_in_line && rel >= col_off && rel <= span_end {
+                    let r = rel - col_off;
+                    if r <= t.len() {
+                        t.insert(r, '|');
+                    }
                 }
+                let color = rgb(((sp.color.r as u32) << 16)
+                    | ((sp.color.g as u32) << 8)
+                    | sp.color.b as u32);
+                row = row.child(div().text_color(color).child(t));
+                col_off = span_end;
             }
-            editor_col = editor_col.child(format!("{:>4} {}", i + 1, display));
+            if spans.is_empty() && cursor_in_line {
+                row = row.child("|");
+            }
+            editor_col = editor_col.child(row);
             line_start = line_end + 1;
         }
         if text.is_empty() {

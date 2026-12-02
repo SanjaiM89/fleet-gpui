@@ -1,3 +1,5 @@
+pub mod highlight;
+
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
     Styled, Window, div, px,
