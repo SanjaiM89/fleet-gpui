@@ -160,6 +160,9 @@ struct KeelRoot {
     show_terminal: bool,
     terminal: Option<keel_terminal::TerminalSession>,
     lsp: Option<keel_lsp::LspClient>,
+    show_history: bool,
+    history_snapshots: Vec<keel_local_history::Snapshot>,
+    history_selected: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -251,6 +254,37 @@ impl KeelRoot {
             let _ = client.initialize(&root_uri);
             self.lsp = Some(client);
             self.status = "LSP: rust-analyzer started".to_string();
+        }
+    }
+
+    fn activate_history(&mut self, cx: &mut Context<Self>) {
+        if let Some(snap) = self.history_snapshots.get(self.history_selected).cloned()
+            && let Ok(bytes) = std::fs::read(&snap.path)
+        {
+            let text = String::from_utf8_lossy(&bytes).to_string();
+            self.editor = keel_editor::EditorBuffer::new(text);
+            self.status = format!("Restored local history snapshot {}", snap.timestamp_ms);
+            self.notifications
+                .push(keel_notifications::Severity::Info, self.status.clone());
+            self.show_history = false;
+            self.refresh_diff();
+            cx.notify();
+        }
+    }
+    fn refresh_history(&mut self) {
+        self.history_snapshots.clear();
+        self.history_selected = 0;
+        let (Some(ws), Some(path)) = (&self.workspace, &self.editor_path) else {
+            return;
+        };
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+            })
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        if let Ok(snaps) = keel_local_history::list_snapshots(&base, &ws.root, path) {
+            self.history_snapshots = snaps;
         }
     }
     fn refresh_diff(&mut self) {
@@ -485,6 +519,31 @@ impl KeelRoot {
             return;
         }
 
+        if self.show_history {
+            match key {
+                "escape" => {
+                    self.show_history = false;
+                    self.status = "History closed".into();
+                }
+                "up" => {
+                    self.history_selected = self.history_selected.saturating_sub(1);
+                }
+                "down" => {
+                    if !self.history_snapshots.is_empty() {
+                        self.history_selected =
+                            (self.history_selected + 1).min(self.history_snapshots.len() - 1);
+                    }
+                }
+                "enter" => {
+                    self.activate_history(cx);
+                    return;
+                }
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
+
         if self.show_terminal {
             match key {
                 "escape" => {
@@ -640,6 +699,48 @@ impl KeelRoot {
 
         let ctrl = event.keystroke.modifiers.control;
         let alt = event.keystroke.modifiers.alt;
+        let shift = event.keystroke.modifiers.shift;
+        if ctrl && shift && key.eq_ignore_ascii_case("d") {
+            self.show_diff = !self.show_diff;
+            self.refresh_diff();
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("f") {
+            self.show_find = !self.show_find;
+            if self.show_find {
+                self.refresh_find();
+            }
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("r") {
+            self.show_run = !self.show_run;
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("t") {
+            self.show_terminal = !self.show_terminal;
+            if self.show_terminal && self.terminal.is_none() {
+                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+                self.terminal = keel_terminal::TerminalSession::spawn(&shell, 24, 80).ok();
+            }
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("h") {
+            self.show_history = !self.show_history;
+            if self.show_history {
+                self.refresh_history();
+            }
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("m") {
+            self.show_markdown_preview = !self.show_markdown_preview;
+            cx.notify();
+            return;
+        }
         if ctrl && key.eq_ignore_ascii_case("s") {
             if let Some(path) = self.editor_path.clone() {
                 match std::fs::write(&path, &self.editor.text) {
@@ -900,6 +1001,36 @@ impl KeelRoot {
         }
         if self.find_results.is_empty() {
             panel = panel.child("  (no results)");
+        }
+        panel
+    }
+
+    fn render_history_panel(&self, panel_bg: Rgba) -> impl IntoElement {
+        let mut panel = div()
+            .mt(px(12.0))
+            .p(px(12.0))
+            .bg(rgb(((panel_bg.r as u32) << 16)
+                | ((panel_bg.g as u32) << 8)
+                | panel_bg.b as u32))
+            .flex()
+            .flex_col()
+            .gap_1();
+        panel = panel.child("Local History (Esc close, Enter restore)");
+        for (i, s) in self.history_snapshots.iter().rev().take(50).enumerate() {
+            let idx = self
+                .history_snapshots
+                .len()
+                .saturating_sub(1)
+                .saturating_sub(i);
+            let prefix = if idx == self.history_selected {
+                "> "
+            } else {
+                "  "
+            };
+            panel = panel.child(format!("{prefix}{} - {}", s.timestamp_ms, s.path.display()));
+        }
+        if self.history_snapshots.is_empty() {
+            panel = panel.child("  (no snapshots)");
         }
         panel
     }
@@ -1429,6 +1560,9 @@ impl Render for KeelRoot {
         if self.show_find {
             root = root.child(self.render_find_panel(panel_bg));
         }
+        if self.show_history {
+            root = root.child(self.render_history_panel(panel_bg));
+        }
         let mut notif_col = div().flex().flex_col().gap_1();
         let active: Vec<_> = self.notifications.active().collect();
         for n in active.iter().rev().take(3) {
@@ -1546,6 +1680,9 @@ fn main() {
                         show_terminal: false,
                         terminal: None,
                         lsp: None,
+                        show_history: false,
+                        history_snapshots: Vec::new(),
+                        history_selected: 0,
                     };
                     root.refresh_git_status();
 
