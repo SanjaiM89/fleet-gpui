@@ -10,3 +10,4 @@
 | P0.6 | DONE | a4e49a420486fcdebf0e02be0dd5ac02ce540bab | N/A | `ls docs/specs/*.md | wc -l` => 18; all have Reference read; no "(if present)" markers remain, 2026-12-02 | yes | MUST feature specs created |
 | P0.7 | DONE | 3710787789fcdc9283a0ff2325148dd950b89425 | 0/0 | local: `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace` ok 0 passed; `cargo build --workspace --release` Finished 1m51s, 2026-12-02 | yes | .github/workflows/ci.yml added; local equivalent green |
 | P0.8 | DONE | 5520ebae3edd91d3f86e54568893ae3ad2a3d5ce | N/A | PROVENANCE.md updated with porting policy, 2026-12-02 | yes | end of translation policy |
+| P1.1 | DONE | 6a9dc9031e72b07c361ac38c134adcd75151d880 | 3/3 (keel_theme -- theme_round_trip) | `cargo test -p keel_theme -- theme_round_trip` 3 passed; fmt/clippy clean; workspace tests green, 2026-12-02 | yes | Theme JSON loader round-trip |
