@@ -2333,6 +2333,7 @@ dependencies = [
  "keel_actions",
  "keel_editor",
  "keel_filetree",
+ "keel_git",
  "keel_layout",
  "keel_markdown",
  "keel_notifications",
@@ -2356,6 +2357,10 @@ dependencies = [
 
 [[package]]
 name = "keel_filetree"
+version = "0.1.0"
+
+[[package]]
+name = "keel_git"
 version = "0.1.0"
 
 [[package]]

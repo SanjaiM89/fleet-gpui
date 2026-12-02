@@ -1,0 +1,101 @@
+use std::path::Path;
+use std::process::Command;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitStatusEntry {
+    pub path: String,
+    pub x: char,
+    pub y: char,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GitStatus {
+    pub branch: Option<String>,
+    pub entries: Vec<GitStatusEntry>,
+}
+
+pub fn is_repo(dir: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+pub fn branch(dir: &Path) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["branch", "--show-current"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+pub fn status(dir: &Path) -> GitStatus {
+    let branch = branch(dir);
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["status", "--porcelain=v1", "-b"])
+        .output();
+    let mut entries = Vec::new();
+    if let Ok(out) = out
+        && out.status.success()
+    {
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if line.starts_with("##") {
+                continue;
+            }
+            if line.len() < 3 {
+                continue;
+            }
+            let mut chars = line.chars();
+            let x = chars.next().unwrap_or(' ');
+            let y = chars.next().unwrap_or(' ');
+            let path = line[3..].to_string();
+            entries.push(GitStatusEntry { path, x, y });
+        }
+    }
+    GitStatus { branch, entries }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    #[test]
+    fn status_in_temp_repo() {
+        let dir = std::env::temp_dir().join(format!("keel-git-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "hi").unwrap();
+        let st = status(&dir);
+        assert!(is_repo(&dir));
+        assert!(st.entries.iter().any(|e| e.path == "a.txt"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

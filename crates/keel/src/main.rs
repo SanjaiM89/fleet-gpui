@@ -6,6 +6,7 @@ use gpui::{
 };
 use keel_editor::{EditorBuffer, next_boundary, prev_boundary};
 use keel_filetree::FileTree;
+use keel_git::GitStatus;
 use keel_layout::{LayoutNode, SplitAxis, Tab, WorkspaceLayout};
 use keel_notifications::{NotificationCenter, Severity};
 use keel_settings::SettingsStore;
@@ -146,6 +147,7 @@ struct KeelRoot {
     notifications: NotificationCenter,
     image_path: Option<PathBuf>,
     show_markdown_preview: bool,
+    git_status: GitStatus,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -202,6 +204,13 @@ impl KeelRoot {
         cx.notify();
     }
 
+    fn refresh_git_status(&mut self) {
+        if let Some(ws) = &self.workspace {
+            self.git_status = keel_git::status(&ws.root);
+        } else {
+            self.git_status = GitStatus::default();
+        }
+    }
     fn save_theme(&mut self, cx: &mut Context<Self>) {
         let theme = cx.global::<KeelTheme>().clone();
         let path = edited_theme_path();
@@ -233,6 +242,7 @@ impl KeelRoot {
                 }
                 self.workspace = Some(ws);
                 self.mode = ViewMode::Workspace;
+                self.refresh_git_status();
             }
             Err(e) => {
                 self.status = format!("Open failed: {e}");
@@ -445,6 +455,7 @@ impl KeelRoot {
                     Ok(_) => {
                         self.status = format!("Saved {}", path.display());
                         self.notifications.push(Severity::Info, self.status.clone());
+                        self.refresh_git_status();
                     }
                     Err(e) => self.status = format!("Save failed: {e}"),
                 }
@@ -965,12 +976,10 @@ impl KeelRoot {
             .flex_1()
             .gap_2()
             .child(format!(
-                "Keel - {ws_name}  |  Theme: {name}  |  MD Preview: {} (Ctrl+Shift+M)",
-                if self.show_markdown_preview {
-                    "on"
-                } else {
-                    "off"
-                }
+                "Keel - {ws_name}  |  Theme: {name}  |  Git: {} ({})  |  MD Preview: {} (Ctrl+Shift+M)",
+                self.git_status.branch.as_deref().unwrap_or("-"),
+                self.git_status.entries.len(),
+                if self.show_markdown_preview { "on" } else { "off" }
             ))
             .child(editor_col)
             .child(Self::render_layout_node(&self.layout.editor));
@@ -1217,6 +1226,7 @@ fn main() {
                         notifications: NotificationCenter::new(),
                         image_path: None,
                         show_markdown_preview: false,
+                        git_status: GitStatus::default(),
                     };
 
                     if let Some(theme_name) = root
