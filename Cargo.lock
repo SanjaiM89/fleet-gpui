@@ -2325,6 +2325,7 @@ dependencies = [
  "keel_editor",
  "keel_filetree",
  "keel_layout",
+ "keel_notifications",
  "keel_settings",
  "keel_theme",
  "keel_workspace",
@@ -2361,6 +2362,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "keel_notifications"
+version = "0.1.0"
 
 [[package]]
 name = "keel_settings"

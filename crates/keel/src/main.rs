@@ -6,6 +6,7 @@ use gpui::{
 use keel_editor::{EditorBuffer, next_boundary, prev_boundary};
 use keel_filetree::FileTree;
 use keel_layout::{LayoutNode, SplitAxis, Tab, WorkspaceLayout};
+use keel_notifications::{NotificationCenter, Severity};
 use keel_settings::SettingsStore;
 use keel_theme::{Rgba, ThemeFile, theme_global::KeelTheme};
 use keel_workspace::{RecentWorkspaces, Workspace};
@@ -141,6 +142,7 @@ struct KeelRoot {
     goto_results: Vec<String>,
     goto_mode: GotoMode,
     goto_selected: usize,
+    notifications: NotificationCenter,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -206,7 +208,11 @@ impl KeelRoot {
         match serde_json::to_string_pretty(&theme.file) {
             Ok(json) => match std::fs::write(&path, json) {
                 Ok(_) => self.status = format!("Saved to {}", path.display()),
-                Err(e) => self.status = format!("Save failed: {e}"),
+                Err(e) => {
+                    self.status = format!("Save failed: {e}");
+                    self.notifications
+                        .push(Severity::Error, self.status.clone());
+                }
             },
             Err(e) => self.status = format!("Serialize failed: {e}"),
         }
@@ -433,7 +439,10 @@ impl KeelRoot {
         if ctrl && key.eq_ignore_ascii_case("s") {
             if let Some(path) = self.editor_path.clone() {
                 match std::fs::write(&path, &self.editor.text) {
-                    Ok(_) => self.status = format!("Saved {}", path.display()),
+                    Ok(_) => {
+                        self.status = format!("Saved {}", path.display());
+                        self.notifications.push(Severity::Info, self.status.clone());
+                    }
                     Err(e) => self.status = format!("Save failed: {e}"),
                 }
             } else {
@@ -1036,6 +1045,17 @@ impl Render for KeelRoot {
         if self.show_goto {
             root = root.child(self.render_goto_panel(panel_bg));
         }
+        let mut notif_col = div().flex().flex_col().gap_1();
+        let active: Vec<_> = self.notifications.active().collect();
+        for n in active.iter().rev().take(3) {
+            let label = match n.severity {
+                Severity::Info => "INFO",
+                Severity::Warning => "WARN",
+                Severity::Error => "ERR",
+            };
+            notif_col = notif_col.child(format!("[{label}] {}", n.message));
+        }
+        root = root.child(notif_col);
 
         root.on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
             this.on_key(event, cx);
@@ -1126,6 +1146,7 @@ fn main() {
                         goto_results: Vec::new(),
                         goto_mode: GotoMode::File,
                         goto_selected: 0,
+                        notifications: NotificationCenter::new(),
                     };
 
                     if let Some(theme_name) = root

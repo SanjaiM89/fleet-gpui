@@ -10,6 +10,7 @@ members = [
   "crates/keel_layout",
   "crates/keel_filetree",
   "crates/keel_editor",
+  "crates/keel_notifications",
 ]
 
 [workspace.package]
