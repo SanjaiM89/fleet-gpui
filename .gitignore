@@ -1,0 +1,12 @@
+/target/
+/dist/
+**/*.rs.bk
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+.env
+*.pem
+/tmp/
+/.zed-ref/

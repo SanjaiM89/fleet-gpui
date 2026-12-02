@@ -1,0 +1,9 @@
+# Ledger
+
+| Card | Status | Commit | Tests (pass/total) | Evidence (command, date) | Trailer-clean | Notes |
+|---|---|---|---:|---|---|---|
+| P0.1 | DONE | 816e4e3c713056ba0b98acbd4c3b5bf364424fc4 | N/A | `find/wc/du` audit commands, 2026-12-02 | yes | docs/reference_audit.md created |
+| P0.2 | DONE | 9d5678ed81f2f5698abf49052878db7216558783 | N/A | asset path discovery via find/grep, 2026-12-02 | yes | docs/PROVENANCE.md created |
+| P0.3 | DONE | 2b56d9eafc83f903bc90c83c575a83a5c0838c4d | N/A | PROVENANCE updated, 2026-12-02 | yes | APP_NAME=keel |
+| P0.4 | DONE | 69e872e5a3adcc8b233077281635d2a253b4cd79 | N/A | `RUSTFLAGS="-L native=/tmp/opencode/libs" cargo build -p gpui --example hello_world` -> Finished, 2026-12-02 | yes | Zed SHA 2a1fed50ce8dc9e662fd0035ec577481f90fba25 |
+| P0.5 | DONE | 3a18f77257e3ddeace6ff1aea020ce51bae519ed | 0/0 (cargo test --workspace) | `RUSTFLAGS="-L native=/tmp/opencode/libs" cargo build --workspace` Finished 2m19s; `cargo run -p keel` launched 5s under DISPLAY=:1 no crash; fmt/clippy clean, 2026-12-02 | yes | rust-toolchain 1.100.0; gpui rev 2a1fed50ce8dc9e662fd0035ec577481f90fba25; xkbcommon-x11-dev missing, used local .so symlink workaround |
