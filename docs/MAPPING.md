@@ -21,3 +21,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `code-features-terminal-jvm/*`, terminal UI refs | `crates/keel_terminal`, `crates/keel/src/main.rs` | `docs/specs/terminal.md` | DONE | P4.9 terminal foundation |
 | `fleet.lsp/*`, `fleet.plugins.lsp/*` | `crates/keel_lsp` | `docs/specs/lsp_client.md` | DONE | P4.10 LSP client foundation |
 | packaging/AppImage | `scripts/package-appimage.sh`, `packaging/linux/*` | n/a | DONE | P9.4 AppImage scaffold (tool missing) |
+| `fleet.frontend/fleet/frontend/editor/*` find/search | `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.11 in-buffer find foundation |

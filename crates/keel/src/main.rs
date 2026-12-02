@@ -163,6 +163,10 @@ struct KeelRoot {
     show_history: bool,
     history_snapshots: Vec<keel_local_history::Snapshot>,
     history_selected: usize,
+    show_editor_find: bool,
+    editor_find_query: String,
+    editor_find_matches: Vec<usize>,
+    editor_find_index: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -269,6 +273,27 @@ impl KeelRoot {
             self.show_history = false;
             self.refresh_diff();
             cx.notify();
+        }
+    }
+
+    fn jump_editor_find(&mut self) {
+        if let Some(&pos) = self.editor_find_matches.get(self.editor_find_index) {
+            self.editor.cursor = pos.min(self.editor.text.len());
+        }
+    }
+    fn refresh_editor_find(&mut self) {
+        self.editor_find_matches.clear();
+        self.editor_find_index = 0;
+        if self.editor_find_query.is_empty() {
+            return;
+        }
+        let text = self.editor.text.to_lowercase();
+        let q = self.editor_find_query.to_lowercase();
+        let mut start = 0;
+        while let Some(pos) = text[start..].find(&q) {
+            let abs = start + pos;
+            self.editor_find_matches.push(abs);
+            start = abs + q.len().max(1);
         }
     }
     fn refresh_history(&mut self) {
@@ -519,6 +544,43 @@ impl KeelRoot {
             return;
         }
 
+        if self.show_editor_find {
+            match key {
+                "escape" => {
+                    self.show_editor_find = false;
+                    self.status = "Find closed".into();
+                }
+                "enter" => {
+                    if !self.editor_find_matches.is_empty() {
+                        self.editor_find_index =
+                            (self.editor_find_index + 1) % self.editor_find_matches.len();
+                        self.jump_editor_find();
+                    }
+                }
+                "backspace" => {
+                    self.editor_find_query.pop();
+                    self.refresh_editor_find();
+                    self.jump_editor_find();
+                }
+                _ => {
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.editor_find_query.push(c);
+                            self.refresh_editor_find();
+                            self.jump_editor_find();
+                        }
+                    } else if key == "space" {
+                        self.editor_find_query.push(' ');
+                        self.refresh_editor_find();
+                        self.jump_editor_find();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
         if self.show_history {
             match key {
                 "escape" => {
@@ -738,6 +800,21 @@ impl KeelRoot {
         }
         if ctrl && shift && key.eq_ignore_ascii_case("m") {
             self.show_markdown_preview = !self.show_markdown_preview;
+            cx.notify();
+            return;
+        }
+        if ctrl
+            && !shift
+            && key.eq_ignore_ascii_case("f")
+            && !self.show_find
+            && !self.show_goto
+            && !self.show_settings
+            && !self.show_history
+            && !self.show_run
+            && !self.show_terminal
+        {
+            self.show_editor_find = !self.show_editor_find;
+            self.refresh_editor_find();
             cx.notify();
             return;
         }
@@ -1563,6 +1640,26 @@ impl Render for KeelRoot {
         if self.show_history {
             root = root.child(self.render_history_panel(panel_bg));
         }
+        if self.show_editor_find {
+            let count = self.editor_find_matches.len();
+            let idx = if count == 0 {
+                0
+            } else {
+                self.editor_find_index + 1
+            };
+            root = root.child(
+                div()
+                    .mt(px(8.0))
+                    .p(px(8.0))
+                    .bg(rgb(((panel_bg.r as u32) << 16)
+                        | ((panel_bg.g as u32) << 8)
+                        | panel_bg.b as u32))
+                    .child(format!(
+                        "Find: {}  ({}/{})  Esc close, Enter next",
+                        self.editor_find_query, idx, count
+                    )),
+            );
+        }
         let mut notif_col = div().flex().flex_col().gap_1();
         let active: Vec<_> = self.notifications.active().collect();
         for n in active.iter().rev().take(3) {
@@ -1683,6 +1780,10 @@ fn main() {
                         show_history: false,
                         history_snapshots: Vec::new(),
                         history_selected: 0,
+                        show_editor_find: false,
+                        editor_find_query: String::new(),
+                        editor_find_matches: Vec::new(),
+                        editor_find_index: 0,
                     };
                     root.refresh_git_status();
 
