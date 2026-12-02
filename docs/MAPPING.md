@@ -20,3 +20,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `fleet.plugins.run.*` | `crates/keel_run`, `crates/keel/src/main.rs` | `docs/specs/run_configurations.md` | DONE | P4.8 run configurations foundation |
 | `code-features-terminal-jvm/*`, terminal UI refs | `crates/keel_terminal`, `crates/keel/src/main.rs` | `docs/specs/terminal.md` | DONE | P4.9 terminal foundation |
 | `fleet.lsp/*`, `fleet.plugins.lsp/*` | `crates/keel_lsp` | `docs/specs/lsp_client.md` | DONE | P4.10 LSP client foundation |
+| packaging/AppImage | `scripts/package-appimage.sh`, `packaging/linux/*` | n/a | DONE | P9.4 AppImage scaffold (tool missing) |

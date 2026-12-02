@@ -64,4 +64,4 @@ All crates, binaries, and packages inside this work repo will use the `keel`/`ke
 
 ## AppImage
 
-- Not yet built. Will be recorded here when P9.3 completes: `dist/<APP_NAME>-<version>-x86_64.AppImage`, sha256, build date.
+- Packaging scaffold added (`scripts/package-appimage.sh`, `packaging/linux/keel.desktop`). Release build and AppDir prepared locally on 2026-12-02, but `appimagetool`/`linuxdeploy` not available in environment; `.AppImage` not produced. Gap: install appimagetool and rerun script to emit `dist/keel-<version>-x86_64.AppImage` + sha256.
