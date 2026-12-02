@@ -14,6 +14,7 @@ members = [
     "crates/keel_markdown",
     "crates/keel_git",
     "crates/keel_diff",
+    "crates/keel_local_history",
 ]
 
 [workspace.package]

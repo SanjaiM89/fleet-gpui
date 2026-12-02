@@ -21,3 +21,4 @@ keel_notifications = { path = "../keel_notifications" }
 keel_markdown = { path = "../keel_markdown" }
 keel_git = { path = "../keel_git" }
 keel_diff = { path = "../keel_diff" }
+keel_local_history = { path = "../keel_local_history" }

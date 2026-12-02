@@ -479,6 +479,22 @@ impl KeelRoot {
                         self.status = format!("Saved {}", path.display());
                         self.notifications.push(Severity::Info, self.status.clone());
                         self.refresh_git_status();
+                        self.refresh_diff();
+                        if let Some(ws) = &self.workspace {
+                            let base = std::env::var_os("XDG_DATA_HOME")
+                                .map(std::path::PathBuf::from)
+                                .or_else(|| {
+                                    std::env::var_os("HOME")
+                                        .map(|h| std::path::PathBuf::from(h).join(".local/share"))
+                                })
+                                .unwrap_or_else(|| std::path::PathBuf::from("."));
+                            let _ = keel_local_history::record_snapshot(
+                                &base,
+                                &ws.root,
+                                &path,
+                                self.editor.text.as_bytes(),
+                            );
+                        }
                     }
                     Err(e) => self.status = format!("Save failed: {e}"),
                 }

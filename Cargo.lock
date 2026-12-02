@@ -2336,6 +2336,7 @@ dependencies = [
  "keel_filetree",
  "keel_git",
  "keel_layout",
+ "keel_local_history",
  "keel_markdown",
  "keel_notifications",
  "keel_settings",
@@ -2385,6 +2386,10 @@ version = "0.1.0"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "keel_local_history"
+version = "0.1.0"
 
 [[package]]
 name = "keel_markdown"
