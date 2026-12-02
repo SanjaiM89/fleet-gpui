@@ -2339,6 +2339,7 @@ dependencies = [
  "keel_local_history",
  "keel_markdown",
  "keel_notifications",
+ "keel_search",
  "keel_settings",
  "keel_theme",
  "keel_workspace",
@@ -2400,6 +2401,10 @@ dependencies = [
 
 [[package]]
 name = "keel_notifications"
+version = "0.1.0"
+
+[[package]]
+name = "keel_search"
 version = "0.1.0"
 
 [[package]]

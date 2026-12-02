@@ -150,6 +150,10 @@ struct KeelRoot {
     git_status: GitStatus,
     show_diff: bool,
     diff_lines: Vec<keel_diff::DiffLine>,
+    show_find: bool,
+    find_query: String,
+    find_results: Vec<keel_search::SearchHit>,
+    find_selected: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -206,6 +210,23 @@ impl KeelRoot {
         cx.notify();
     }
 
+    fn activate_find(&mut self, cx: &mut Context<Self>) {
+        if let Some(hit) = self.find_results.get(self.find_selected).cloned() {
+            self.open_file_in_editor(hit.path, cx);
+            self.show_find = false;
+        }
+    }
+    fn refresh_find(&mut self) {
+        self.find_results.clear();
+        self.find_selected = 0;
+        let Some(ws) = &self.workspace else {
+            return;
+        };
+        if self.find_query.trim().is_empty() {
+            return;
+        }
+        self.find_results = keel_search::search_in_path(&ws.root, &self.find_query, 200);
+    }
     fn refresh_diff(&mut self) {
         self.diff_lines.clear();
         let Some(path) = self.editor_path.clone() else {
@@ -391,6 +412,46 @@ impl KeelRoot {
                         self.goto_query.push(' ');
                         self.goto_selected = 0;
                         self.refresh_goto_results();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        if self.show_find {
+            match key {
+                "escape" => {
+                    self.show_find = false;
+                    self.status = "Find closed".into();
+                }
+                "up" => {
+                    self.find_selected = self.find_selected.saturating_sub(1);
+                }
+                "down" => {
+                    if !self.find_results.is_empty() {
+                        self.find_selected =
+                            (self.find_selected + 1).min(self.find_results.len() - 1);
+                    }
+                }
+                "enter" => {
+                    self.activate_find(cx);
+                    return;
+                }
+                "backspace" => {
+                    self.find_query.pop();
+                    self.refresh_find();
+                }
+                _ => {
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.find_query.push(c);
+                            self.refresh_find();
+                        }
+                    } else if key == "space" {
+                        self.find_query.push(' ');
+                        self.refresh_find();
                     }
                 }
             }
@@ -699,6 +760,38 @@ impl KeelRoot {
             panel = panel.child(format!("{prefix}{r}"));
         }
         if self.goto_results.is_empty() {
+            panel = panel.child("  (no results)");
+        }
+        panel
+    }
+
+    fn render_find_panel(&self, panel_bg: Rgba) -> impl IntoElement {
+        let mut panel = div()
+            .mt(px(12.0))
+            .p(px(12.0))
+            .bg(rgb(((panel_bg.r as u32) << 16)
+                | ((panel_bg.g as u32) << 8)
+                | panel_bg.b as u32))
+            .flex()
+            .flex_col()
+            .gap_1();
+        panel = panel.child("Find in Path (Esc close, Enter open, type to search)");
+        panel = panel.child(format!("Query: {}", self.find_query));
+        for (i, h) in self.find_results.iter().take(50).enumerate() {
+            let prefix = if i == self.find_selected { "> " } else { "  " };
+            let p = h
+                .path
+                .strip_prefix(
+                    self.workspace
+                        .as_ref()
+                        .map(|w| w.root.as_path())
+                        .unwrap_or(std::path::Path::new("")),
+                )
+                .unwrap_or(&h.path)
+                .display();
+            panel = panel.child(format!("{prefix}{p}:{}: {}", h.line, h.text));
+        }
+        if self.find_results.is_empty() {
             panel = panel.child("  (no results)");
         }
         panel
@@ -1180,6 +1273,9 @@ impl Render for KeelRoot {
         if self.show_goto {
             root = root.child(self.render_goto_panel(panel_bg));
         }
+        if self.show_find {
+            root = root.child(self.render_find_panel(panel_bg));
+        }
         let mut notif_col = div().flex().flex_col().gap_1();
         let active: Vec<_> = self.notifications.active().collect();
         for n in active.iter().rev().take(3) {
@@ -1287,6 +1383,10 @@ fn main() {
                         git_status: GitStatus::default(),
                         show_diff: false,
                         diff_lines: Vec::new(),
+                        show_find: false,
+                        find_query: String::new(),
+                        find_results: Vec::new(),
+                        find_selected: 0,
                     };
                     root.refresh_git_status();
 
