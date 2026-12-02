@@ -148,6 +148,8 @@ struct KeelRoot {
     image_path: Option<PathBuf>,
     show_markdown_preview: bool,
     git_status: GitStatus,
+    show_diff: bool,
+    diff_lines: Vec<keel_diff::DiffLine>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -204,6 +206,27 @@ impl KeelRoot {
         cx.notify();
     }
 
+    fn refresh_diff(&mut self) {
+        self.diff_lines.clear();
+        let Some(path) = self.editor_path.clone() else {
+            return;
+        };
+        let Some(ws) = &self.workspace else {
+            return;
+        };
+        let rel = path.strip_prefix(&ws.root).unwrap_or(&path);
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&ws.root)
+            .args(["show", &format!("HEAD:{}", rel.to_string_lossy())])
+            .output();
+        let old = match out {
+            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+            _ => String::new(),
+        };
+        let new = self.editor.text.clone();
+        self.diff_lines = keel_diff::diff_lines(&old, &new);
+    }
     fn refresh_git_status(&mut self) {
         if let Some(ws) = &self.workspace {
             self.git_status = keel_git::status(&ws.root);
@@ -843,6 +866,7 @@ impl KeelRoot {
             }
         }
         self.selected_file = Some(path);
+        self.refresh_diff();
         cx.notify();
     }
 
@@ -984,14 +1008,32 @@ impl KeelRoot {
             .child(editor_col)
             .child(Self::render_layout_node(&self.layout.editor));
 
-        if bottom_visible {
-            center = center.child(
-                div()
-                    .border_1()
-                    .border_color(rgb(0x444444))
-                    .p(px(8.0))
-                    .child("Bottom Panel"),
-            );
+        if bottom_visible || self.show_diff {
+            let mut panel = div()
+                .border_1()
+                .border_color(rgb(0x444444))
+                .p(px(8.0))
+                .flex()
+                .flex_col()
+                .gap_0();
+            if self.show_diff {
+                panel = panel.child(format!(
+                    "Diff ({} lines, Ctrl+Shift+D toggle)",
+                    self.diff_lines.len()
+                ));
+                for l in self.diff_lines.iter().take(200) {
+                    let (prefix, color) = match l.kind {
+                        keel_diff::DiffKind::Add => ("+", rgb(0x4caf50)),
+                        keel_diff::DiffKind::Remove => ("-", rgb(0xef5350)),
+                        keel_diff::DiffKind::Context => (" ", rgb(0xcccccc)),
+                    };
+                    panel =
+                        panel.child(div().text_color(color).child(format!("{prefix}{}", l.text)));
+                }
+            } else {
+                panel = panel.child("Bottom Panel");
+            }
+            center = center.child(panel);
         }
 
         let mut body = div().flex().flex_row().gap_2().flex_1();
@@ -1227,7 +1269,10 @@ fn main() {
                         image_path: None,
                         show_markdown_preview: false,
                         git_status: GitStatus::default(),
+                        show_diff: false,
+                        diff_lines: Vec::new(),
                     };
+                    root.refresh_git_status();
 
                     if let Some(theme_name) = root
                         .settings
