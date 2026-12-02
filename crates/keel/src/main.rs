@@ -1272,6 +1272,79 @@ impl KeelRoot {
                     self.editor.selection_anchor = None;
                 }
             }
+            "home" => {
+                if shift && self.editor.selection_anchor.is_none() {
+                    self.editor.selection_anchor = Some(self.editor.cursor);
+                }
+                let c = self.editor.cursor.min(self.editor.text.len());
+                let line_start = self.editor.text[..c]
+                    .rfind('\n')
+                    .map(|i| i + 1)
+                    .unwrap_or(0);
+                self.editor.cursor = line_start;
+                if !shift {
+                    self.editor.selection_anchor = None;
+                }
+            }
+            "end" => {
+                if shift && self.editor.selection_anchor.is_none() {
+                    self.editor.selection_anchor = Some(self.editor.cursor);
+                }
+                let c = self.editor.cursor.min(self.editor.text.len());
+                let line_end = self.editor.text[c..]
+                    .find('\n')
+                    .map(|i| c + i)
+                    .unwrap_or(self.editor.text.len());
+                self.editor.cursor = line_end;
+                if !shift {
+                    self.editor.selection_anchor = None;
+                }
+            }
+            "up" | "down" => {
+                if shift && self.editor.selection_anchor.is_none() {
+                    self.editor.selection_anchor = Some(self.editor.cursor);
+                }
+                let text = &self.editor.text;
+                let c = self.editor.cursor.min(text.len());
+                let line_start = text[..c].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                let col = text[line_start..c].chars().count();
+                if key == "up" {
+                    if line_start > 0 {
+                        let prev_end = line_start - 1;
+                        let prev_start = text[..prev_end].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                        let prev_line = &text[prev_start..prev_end];
+                        let mut off = prev_start;
+                        for (new_col, ch) in prev_line.chars().enumerate() {
+                            if new_col == col {
+                                break;
+                            }
+                            off += ch.len_utf8();
+                        }
+                        self.editor.cursor = off;
+                    }
+                } else {
+                    let line_end = text[c..].find('\n').map(|i| c + i).unwrap_or(text.len());
+                    if line_end < text.len() {
+                        let next_start = line_end + 1;
+                        let next_end = text[next_start..]
+                            .find('\n')
+                            .map(|i| next_start + i)
+                            .unwrap_or(text.len());
+                        let next_line = &text[next_start..next_end];
+                        let mut off = next_start;
+                        for (new_col, ch) in next_line.chars().enumerate() {
+                            if new_col == col {
+                                break;
+                            }
+                            off += ch.len_utf8();
+                        }
+                        self.editor.cursor = off;
+                    }
+                }
+                if !shift {
+                    self.editor.selection_anchor = None;
+                }
+            }
             "space" => self.editor.insert(" "),
             "tab" => self.editor.insert("  "),
             _ => {
