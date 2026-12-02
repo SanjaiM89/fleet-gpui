@@ -17,6 +17,7 @@ members = [
     "crates/keel_local_history",
     "crates/keel_search",
     "crates/keel_run",
+    "crates/keel_terminal",
 ]
 
 [workspace.package]

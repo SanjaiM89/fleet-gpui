@@ -157,6 +157,8 @@ struct KeelRoot {
     show_run: bool,
     run_input: String,
     run_manager: keel_run::RunManager,
+    show_terminal: bool,
+    terminal: Option<keel_terminal::TerminalSession>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -455,6 +457,54 @@ impl KeelRoot {
                     } else if key == "space" {
                         self.find_query.push(' ');
                         self.refresh_find();
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        if self.show_terminal {
+            match key {
+                "escape" => {
+                    self.show_terminal = false;
+                    self.status = "Terminal closed".into();
+                }
+                "enter" => {
+                    if let Some(t) = &self.terminal {
+                        t.write_input(b"\n");
+                    }
+                }
+                "backspace" => {
+                    if let Some(t) = &self.terminal {
+                        t.write_input(&[0x7f]);
+                    }
+                }
+                "tab" => {
+                    if let Some(t) = &self.terminal {
+                        t.write_input(b"\t");
+                    }
+                }
+                "space" => {
+                    if let Some(t) = &self.terminal {
+                        t.write_input(b" ");
+                    }
+                }
+                _ => {
+                    if event.keystroke.modifiers.control && key.len() == 1 {
+                        let b = key.as_bytes()[0];
+                        if b.is_ascii_lowercase()
+                            && let Some(t) = &self.terminal
+                        {
+                            t.write_input(&[b - b'a' + 1]);
+                        }
+                    } else if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control()
+                            && let Some(t) = &self.terminal
+                        {
+                            t.write_input(c.to_string().as_bytes());
+                        }
                     }
                 }
             }
@@ -1161,7 +1211,24 @@ impl KeelRoot {
                 .flex()
                 .flex_col()
                 .gap_0();
-            if self.show_run {
+            if self.show_terminal {
+                panel = panel.child("Terminal (Ctrl+Shift+T toggle, Esc close)");
+                let out = self
+                    .terminal
+                    .as_ref()
+                    .map(|t| t.snapshot())
+                    .unwrap_or_default();
+                for line in out
+                    .lines()
+                    .rev()
+                    .take(200)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                {
+                    panel = panel.child(line.to_string());
+                }
+            } else if self.show_run {
                 let (st, out) = self.run_manager.snapshot();
                 let st_s = match st {
                     keel_run::RunState::Idle => "idle".to_string(),
@@ -1448,6 +1515,8 @@ fn main() {
                         show_run: false,
                         run_input: String::new(),
                         run_manager: keel_run::RunManager::new(),
+                        show_terminal: false,
+                        terminal: None,
                     };
                     root.refresh_git_status();
 

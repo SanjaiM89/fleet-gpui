@@ -18,3 +18,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `fleet.plugins.localHistory.frontend/*` | `crates/keel_local_history`, `crates/keel/src/main.rs` | `docs/specs/local_history.md` | DONE | P4.6 local history foundation |
 | `fleet.frontend/fleet/frontend/navigation/*`, search refs | `crates/keel_search`, `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.7 find-in-path foundation |
 | `fleet.plugins.run.*` | `crates/keel_run`, `crates/keel/src/main.rs` | `docs/specs/run_configurations.md` | DONE | P4.8 run configurations foundation |
+| `code-features-terminal-jvm/*`, terminal UI refs | `crates/keel_terminal`, `crates/keel/src/main.rs` | `docs/specs/terminal.md` | DONE | P4.9 terminal foundation |

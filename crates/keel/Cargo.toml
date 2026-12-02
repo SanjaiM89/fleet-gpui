@@ -24,3 +24,4 @@ keel_diff = { path = "../keel_diff" }
 keel_local_history = { path = "../keel_local_history" }
 keel_search = { path = "../keel_search" }
 keel_run = { path = "../keel_run" }
+keel_terminal = { path = "../keel_terminal" }
