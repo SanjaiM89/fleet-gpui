@@ -1,0 +1,192 @@
+use gpui::{
+    App, Context, FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Render,
+    Styled, Window, div, px,
+};
+use std::ops::Range;
+
+pub struct EditorBuffer {
+    pub text: String,
+    pub cursor: usize,
+    pub selection_anchor: Option<usize>,
+    undo: Vec<(String, usize, Option<usize>)>,
+    redo: Vec<(String, usize, Option<usize>)>,
+}
+
+impl EditorBuffer {
+    pub fn new(text: String) -> Self {
+        Self {
+            text,
+            cursor: 0,
+            selection_anchor: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    fn push_undo(&mut self) {
+        self.undo
+            .push((self.text.clone(), self.cursor, self.selection_anchor));
+        if self.undo.len() > 500 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    pub fn undo(&mut self) {
+        if let Some((text, cursor, anchor)) = self.undo.pop() {
+            self.redo
+                .push((self.text.clone(), self.cursor, self.selection_anchor));
+            self.text = text;
+            self.cursor = cursor.min(self.text.len());
+            self.selection_anchor = anchor.map(|a| a.min(self.text.len()));
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some((text, cursor, anchor)) = self.redo.pop() {
+            self.undo
+                .push((self.text.clone(), self.cursor, self.selection_anchor));
+            self.text = text;
+            self.cursor = cursor.min(self.text.len());
+            self.selection_anchor = anchor.map(|a| a.min(self.text.len()));
+        }
+    }
+
+    pub fn selection_range(&self) -> Option<Range<usize>> {
+        let a = self.selection_anchor?;
+        if a == self.cursor {
+            None
+        } else {
+            Some(a.min(self.cursor)..a.max(self.cursor))
+        }
+    }
+
+    pub fn insert(&mut self, s: &str) {
+        self.push_undo();
+        if let Some(r) = self.selection_range() {
+            self.text.replace_range(r.clone(), s);
+            self.cursor = r.start + s.len();
+            self.selection_anchor = None;
+        } else {
+            self.text.insert_str(self.cursor, s);
+            self.cursor += s.len();
+        }
+    }
+
+    pub fn backspace(&mut self) {
+        if let Some(r) = self.selection_range() {
+            self.push_undo();
+            self.text.replace_range(r.clone(), "");
+            self.cursor = r.start;
+            self.selection_anchor = None;
+            return;
+        }
+        if self.cursor > 0 {
+            self.push_undo();
+            let prev = prev_boundary(&self.text, self.cursor);
+            self.text.replace_range(prev..self.cursor, "");
+            self.cursor = prev;
+        }
+    }
+
+    pub fn delete(&mut self) {
+        if let Some(r) = self.selection_range() {
+            self.push_undo();
+            self.text.replace_range(r.clone(), "");
+            self.cursor = r.start;
+            self.selection_anchor = None;
+            return;
+        }
+        if self.cursor < self.text.len() {
+            self.push_undo();
+            let next = next_boundary(&self.text, self.cursor);
+            self.text.replace_range(self.cursor..next, "");
+        }
+    }
+}
+
+pub fn prev_boundary(s: &str, i: usize) -> usize {
+    s[..i]
+        .char_indices()
+        .next_back()
+        .map(|(i, _)| i)
+        .unwrap_or(0)
+}
+pub fn next_boundary(s: &str, i: usize) -> usize {
+    s[i..]
+        .chars()
+        .next()
+        .map(|c| i + c.len_utf8())
+        .unwrap_or(s.len())
+}
+
+pub struct EditorView {
+    pub buffer: EditorBuffer,
+    pub path: Option<std::path::PathBuf>,
+    focus_handle: FocusHandle,
+}
+
+impl EditorView {
+    pub fn new(text: String, cx: &mut Context<Self>) -> Self {
+        Self {
+            buffer: EditorBuffer::new(text),
+            path: None,
+            focus_handle: cx.focus_handle(),
+        }
+    }
+    pub fn set_text(&mut self, text: String) {
+        self.buffer = EditorBuffer::new(text);
+    }
+}
+
+impl Focusable for EditorView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for EditorView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let text = self.buffer.text.clone();
+        let cursor = self.buffer.cursor;
+        let lines: Vec<&str> = text.split('\n').collect();
+        let mut col = div().flex().flex_col().size_full().p(px(8.0)).id("editor");
+        for (i, line) in lines.iter().enumerate() {
+            let prefix = format!("{:>4} ", i + 1);
+            col = col.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .child(prefix)
+                    .child((*line).to_string()),
+            );
+        }
+        col = col.child(format!("cursor: {cursor}"));
+        col.on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _w, cx| {
+            let key = e.keystroke.key.as_str();
+            let ch = e.keystroke.key_char.as_deref().unwrap_or("");
+            match key {
+                "backspace" => this.buffer.backspace(),
+                "delete" => this.buffer.delete(),
+                "enter" => this.buffer.insert("\n"),
+                "left" => this.buffer.cursor = prev_boundary(&this.buffer.text, this.buffer.cursor),
+                "right" => {
+                    this.buffer.cursor = next_boundary(&this.buffer.text, this.buffer.cursor)
+                }
+                "z" if e.keystroke.modifiers.control => this.buffer.undo(),
+                "y" if e.keystroke.modifiers.control => this.buffer.redo(),
+                _ => {
+                    if ch.len() == 1 {
+                        let c = ch.chars().next().unwrap();
+                        if !c.is_control() {
+                            this.buffer.insert(ch);
+                        }
+                    } else if key == "space" {
+                        this.buffer.insert(" ");
+                    }
+                }
+            }
+            cx.notify();
+        }))
+    }
+}

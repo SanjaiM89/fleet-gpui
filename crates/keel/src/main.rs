@@ -3,6 +3,7 @@ use gpui::{
     MouseDownEvent, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
     size, svg,
 };
+use keel_editor::{EditorBuffer, next_boundary, prev_boundary};
 use keel_filetree::FileTree;
 use keel_layout::{LayoutNode, SplitAxis, Tab, WorkspaceLayout};
 use keel_settings::SettingsStore;
@@ -133,6 +134,8 @@ struct KeelRoot {
     next_tab: usize,
     filetree: FileTree,
     selected_file: Option<PathBuf>,
+    editor: EditorBuffer,
+    editor_path: Option<PathBuf>,
 }
 
 impl KeelRoot {
@@ -371,35 +374,49 @@ impl KeelRoot {
             return;
         }
 
-        if key.eq_ignore_ascii_case("t") {
-            self.cycle_theme(cx);
-        } else if key.eq_ignore_ascii_case("c") {
-            self.cycle_background_color(cx);
-        } else if key.eq_ignore_ascii_case("s") {
-            self.save_theme(cx);
-        } else if key == "," {
-            self.show_settings = true;
-            self.settings_filter.clear();
-            self.settings_selected = 0;
-            self.status = "Settings opened".to_string();
+        let ctrl = event.keystroke.modifiers.control;
+        let alt = event.keystroke.modifiers.alt;
+        if ctrl && key.eq_ignore_ascii_case("s") {
+            if let Some(path) = self.editor_path.clone() {
+                match std::fs::write(&path, &self.editor.text) {
+                    Ok(_) => self.status = format!("Saved {}", path.display()),
+                    Err(e) => self.status = format!("Save failed: {e}"),
+                }
+            } else {
+                self.save_theme(cx);
+            }
             cx.notify();
-        } else if key.eq_ignore_ascii_case("w") {
-            self.mode = ViewMode::Welcome;
-            self.status = "Welcome screen".to_string();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("z") {
+            self.editor.undo();
             cx.notify();
-        } else if key.eq_ignore_ascii_case("l") {
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("y") {
+            self.editor.redo();
+            cx.notify();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("l") {
             self.layout.toggle_panel("left");
-            self.status = "Toggled left panel".to_string();
+            self.status = "Toggled left panel".into();
             cx.notify();
-        } else if key.eq_ignore_ascii_case("r") {
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("r") {
             self.layout.toggle_panel("right");
-            self.status = "Toggled right panel".to_string();
+            self.status = "Toggled right panel".into();
             cx.notify();
-        } else if key.eq_ignore_ascii_case("b") {
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("b") {
             self.layout.toggle_panel("bottom");
-            self.status = "Toggled bottom panel".to_string();
+            self.status = "Toggled bottom panel".into();
             cx.notify();
-        } else if key.eq_ignore_ascii_case("n") {
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("n") {
             let id = format!("tab-{}", self.next_tab);
             self.next_tab += 1;
             if let Some(g) = self.layout.editor.first_group_mut() {
@@ -408,28 +425,53 @@ impl KeelRoot {
                     title: id.clone(),
                 });
             }
-            self.status = "Opened tab".to_string();
+            self.status = "Opened tab".into();
             cx.notify();
-        } else if key.eq_ignore_ascii_case("v") {
-            let gid = format!("g{}", self.next_tab);
-            self.next_tab += 1;
-            let mut ng = keel_layout::TabGroup::new(gid.clone());
-            ng.open_tab(Tab {
-                id: format!("tab-{}", self.next_tab),
-                title: format!("tab-{}", self.next_tab),
-            });
-            self.next_tab += 1;
-            if self
-                .layout
-                .editor
-                .split_group("g1", SplitAxis::Vertical, ng)
-            {
-                self.status = "Split vertical".to_string();
-            } else {
-                self.status = "Split failed (g1 not found)".to_string();
-            }
-            cx.notify();
+            return;
         }
+        if ctrl && key == "," {
+            self.show_settings = true;
+            self.settings_filter.clear();
+            self.settings_selected = 0;
+            self.status = "Settings opened".into();
+            cx.notify();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("w") {
+            self.mode = ViewMode::Welcome;
+            self.status = "Welcome screen".into();
+            cx.notify();
+            return;
+        }
+        if alt && key.eq_ignore_ascii_case("t") {
+            self.cycle_theme(cx);
+            return;
+        }
+        if alt && key.eq_ignore_ascii_case("c") {
+            self.cycle_background_color(cx);
+            return;
+        }
+
+        match key {
+            "backspace" => self.editor.backspace(),
+            "delete" => self.editor.delete(),
+            "enter" => self.editor.insert("\n"),
+            "left" => self.editor.cursor = prev_boundary(&self.editor.text, self.editor.cursor),
+            "right" => self.editor.cursor = next_boundary(&self.editor.text, self.editor.cursor),
+            "space" => self.editor.insert(" "),
+            "tab" => self.editor.insert("  "),
+            _ => {
+                if !ctrl && !alt && key_char.len() == 1 {
+                    let c = key_char.chars().next().unwrap();
+                    if !c.is_control() {
+                        self.editor.insert(key_char);
+                    }
+                } else {
+                    return;
+                }
+            }
+        }
+        cx.notify();
     }
 
     fn render_settings_panel(&self, panel_bg: Rgba) -> impl IntoElement {
@@ -624,23 +666,46 @@ impl KeelRoot {
             .iter()
             .any(|p| p.id == "bottom" && p.visible);
 
+        let file_label = self
+            .editor_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "(no file)".to_string());
+        let mut editor_col = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .border_1()
+            .border_color(rgb(0x444444))
+            .p(px(8.0))
+            .gap_0();
+        editor_col = editor_col.child(format!("File: {file_label}"));
+        let text = self.editor.text.clone();
+        let cursor = self.editor.cursor.min(text.len());
+        let mut line_start = 0usize;
+        for (i, line) in text.split('\n').enumerate() {
+            let line_end = line_start + line.len();
+            let mut display = line.to_string();
+            if cursor >= line_start && cursor <= line_end {
+                let rel = cursor - line_start;
+                if rel <= display.len() {
+                    display.insert(rel, '|');
+                }
+            }
+            editor_col = editor_col.child(format!("{:>4} {}", i + 1, display));
+            line_start = line_end + 1;
+        }
+        if text.is_empty() {
+            editor_col = editor_col.child("   1 |");
+        }
+
         let mut center = div()
             .flex()
             .flex_col()
             .flex_1()
             .gap_2()
             .child(format!("Keel - {ws_name}  |  Theme: {name}"))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .child(svg().data(ICON_FOLDER).size(px(20.0)).text_color(fg_rgb))
-                    .child("src")
-                    .child(svg().data(ICON_FILE).size(px(20.0)).text_color(fg_rgb))
-                    .child("main.rs"),
-            )
+            .child(editor_col)
             .child(Self::render_layout_node(&self.layout.editor));
 
         if bottom_visible {
@@ -730,7 +795,7 @@ impl KeelRoot {
             .size_full()
             .child(body)
             .child(status)
-            .child("T: theme | C: bg | S: save | ,: settings | W: welcome | L/R/B: panels | N: tab | V: split")
+            .child("Ctrl+S: save | Ctrl+Z/Y: undo/redo | Ctrl+L/R/B: panels | Ctrl+N: tab | Ctrl+W: welcome | Ctrl+,: settings | Alt+T/C: theme")
     }
 }
 
@@ -835,6 +900,8 @@ fn main() {
                         next_tab: 1,
                         filetree: FileTree::new(),
                         selected_file: None,
+                        editor: EditorBuffer::new(String::new()),
+                        editor_path: None,
                     };
 
                     if let Some(theme_name) = root

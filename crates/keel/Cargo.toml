@@ -15,3 +15,4 @@ keel_settings = { path = "../keel_settings" }
 keel_workspace = { path = "../keel_workspace" }
 keel_layout = { path = "../keel_layout" }
 keel_filetree = { path = "../keel_filetree" }
+keel_editor = { path = "../keel_editor" }
