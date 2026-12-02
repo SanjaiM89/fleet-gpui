@@ -1135,6 +1135,13 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && key.eq_ignore_ascii_case("g") && !event.keystroke.modifiers.shift {
+            self.open_goto(GotoMode::File, cx);
+            self.goto_query = ":".to_string();
+            self.refresh_goto_results();
+            cx.notify();
+            return;
+        }
         if ctrl && key.eq_ignore_ascii_case("p") {
             if event.keystroke.modifiers.shift {
                 self.open_goto(GotoMode::Action, cx);
