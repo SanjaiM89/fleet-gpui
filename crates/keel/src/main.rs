@@ -1910,6 +1910,7 @@ impl KeelRoot {
                 .as_ref()
                 .map(|l| l.diagnostics.lock().unwrap().clone())
                 .unwrap_or_default();
+            let sel = self.editor.selection_range();
             for (i, line) in raw_lines.iter().enumerate() {
                 let line_end = line_start + line.len();
                 let mut row = div().flex().flex_row();
@@ -1922,26 +1923,58 @@ impl KeelRoot {
                 row = row.child(ln_label);
                 let spans = hl_lines.get(i).cloned().unwrap_or_default();
                 let cursor_in_line = cursor >= line_start && cursor <= line_end;
-                let rel = if cursor_in_line {
-                    cursor - line_start
-                } else {
-                    usize::MAX
-                };
                 let mut col_off = 0usize;
                 for sp in &spans {
-                    let mut t = sp.text.clone();
-                    let span_end = col_off + t.len();
-                    if cursor_in_line && rel >= col_off && rel <= span_end {
-                        let r = rel - col_off;
-                        if r <= t.len() {
-                            t.insert(r, '|');
-                        }
-                    }
+                    let span_abs_start = line_start + col_off;
+                    let span_abs_end = span_abs_start + sp.text.len();
                     let color = rgb(((sp.color.r as u32) << 16)
                         | ((sp.color.g as u32) << 8)
                         | sp.color.b as u32);
-                    row = row.child(div().text_color(color).child(t));
-                    col_off = span_end;
+                    // split by selection
+                    let mut segments: Vec<(String, bool)> = Vec::new();
+                    if let Some(sr) = &sel {
+                        let s0 = sr.start.max(span_abs_start);
+                        let s1 = sr.end.min(span_abs_end);
+                        if s0 < s1 {
+                            if span_abs_start < s0 {
+                                segments.push((sp.text[0..s0 - span_abs_start].to_string(), false));
+                            }
+                            segments.push((
+                                sp.text[s0 - span_abs_start..s1 - span_abs_start].to_string(),
+                                true,
+                            ));
+                            if s1 < span_abs_end {
+                                segments.push((
+                                    sp.text[s1 - span_abs_start..span_abs_end - span_abs_start]
+                                        .to_string(),
+                                    false,
+                                ));
+                            }
+                        } else {
+                            segments.push((sp.text.clone(), false));
+                        }
+                    } else {
+                        segments.push((sp.text.clone(), false));
+                    }
+                    // render segments, inserting cursor if needed
+                    let mut seg_off = span_abs_start;
+                    for (seg_text, selected) in segments {
+                        let seg_end = seg_off + seg_text.len();
+                        let mut t = seg_text;
+                        if cursor_in_line && cursor >= seg_off && cursor <= seg_end {
+                            let r = cursor - seg_off;
+                            if r <= t.len() {
+                                t.insert(r, '|');
+                            }
+                        }
+                        let mut d = div().text_color(color).child(t);
+                        if selected {
+                            d = d.bg(rgb(0x264f78));
+                        }
+                        row = row.child(d);
+                        seg_off = seg_end;
+                    }
+                    col_off += sp.text.len();
                 }
                 if spans.is_empty() && cursor_in_line {
                     row = row.child("|");
