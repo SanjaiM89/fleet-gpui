@@ -1134,6 +1134,17 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && key.eq_ignore_ascii_case("w") {
+            if let Some(g) = self.layout.editor.first_group_mut()
+                && let Some(active) = g.active_tab.clone()
+            {
+                self.layout.editor.close_tab(&active);
+                self.save_layout();
+                self.status = "Closed tab".into();
+            }
+            cx.notify();
+            return;
+        }
         if ctrl && key == "," {
             self.show_settings = true;
             self.settings_filter.clear();
