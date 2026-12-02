@@ -11,3 +11,4 @@ Source citations live only in this file (and PROVENANCE), never in code comments
 | `fleet.frontend/fleet/frontend/theme/` | `crates/keel/src/main.rs` | `docs/specs/theme_editor.md` | DONE | P1.5 theme editor foundation (live edit+save) |
 | `fleet.frontend/fleet/frontend/actions/*`, `*ActionId*.java`, keymap JSONs | `crates/keel_actions` | `docs/specs/actions.md` | DONE | P2.1 action registry; 342 IDs in data/action_ids.txt |
 | `fleet.plugins.keymap.frontend/fleet/keymap/*.json`, `fleet.frontend/fleet/frontend/keymap/` | `crates/keel_keymap` | `docs/specs/keymap_engine.md` | DONE | P2.2 keymap parser+resolve |
+| `fleet.frontend.resources/frontend/fonts`, `.../icons` | `crates/keel/src/main.rs`, `assets/imported/*` | `docs/specs/assets_fonts_icons.md` | DONE | P2.3 fonts+icons import and render |

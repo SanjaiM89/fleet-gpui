@@ -1,6 +1,7 @@
 use gpui::{
-    App, Bounds, Context, InteractiveElement, KeyDownEvent, StatefulInteractiveElement, Window,
-    WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
+    App, Bounds, Context, InteractiveElement, KeyDownEvent, SharedString,
+    StatefulInteractiveElement, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
+    size, svg,
 };
 use keel_theme::{Rgba, ThemeFile, theme_global::KeelTheme};
 use std::path::PathBuf;
@@ -8,6 +9,18 @@ use std::path::PathBuf;
 const DARK: &str = include_str!("../../../assets/imported/themes/dark.json");
 const DARK_PURPLE: &str = include_str!("../../../assets/imported/themes/dark_purple.json");
 const LIGHT: &str = include_str!("../../../assets/imported/themes/light.json");
+
+const JB_MONO_REGULAR: &[u8] =
+    include_bytes!("../../../assets/imported/fonts/JetBrainsMono/JetBrainsMono-Regular.ttf");
+const JB_MONO_BOLD: &[u8] =
+    include_bytes!("../../../assets/imported/fonts/JetBrainsMono/JetBrainsMono-Bold.ttf");
+const JB_MONO_ITALIC: &[u8] =
+    include_bytes!("../../../assets/imported/fonts/JetBrainsMono/JetBrainsMono-Italic.ttf");
+const JB_MONO_BOLD_ITALIC: &[u8] =
+    include_bytes!("../../../assets/imported/fonts/JetBrainsMono/JetBrainsMono-BoldItalic.ttf");
+
+const ICON_FOLDER: &[u8] = include_bytes!("../../../assets/imported/icons/dark/folder.svg");
+const ICON_FILE: &[u8] = include_bytes!("../../../assets/imported/icons/dark/air/file.svg");
 
 fn bundled_themes() -> Vec<KeelTheme> {
     [
@@ -28,6 +41,16 @@ fn save_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".config/keel/edited-theme.json")
+}
+
+fn load_fonts(cx: &App) {
+    let fonts = vec![
+        JB_MONO_REGULAR.to_vec().into(),
+        JB_MONO_BOLD.to_vec().into(),
+        JB_MONO_ITALIC.to_vec().into(),
+        JB_MONO_BOLD_ITALIC.to_vec().into(),
+    ];
+    let _ = cx.text_system().add_fonts(fonts);
 }
 
 struct KeelRoot {
@@ -112,12 +135,38 @@ impl Render for KeelRoot {
             .text_color(rgb(((fg.r as u32) << 16)
                 | ((fg.g as u32) << 8)
                 | fg.b as u32))
+            .font_family(SharedString::from("JetBrains Mono"))
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_3()
             .items_center()
             .justify_center()
             .child(format!("Keel - {name}"))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        svg()
+                            .data(ICON_FOLDER)
+                            .size(px(20.0))
+                            .text_color(rgb(((fg.r as u32) << 16)
+                                | ((fg.g as u32) << 8)
+                                | fg.b as u32)),
+                    )
+                    .child("src")
+                    .child(
+                        svg()
+                            .data(ICON_FILE)
+                            .size(px(20.0))
+                            .text_color(rgb(((fg.r as u32) << 16)
+                                | ((fg.g as u32) << 8)
+                                | fg.b as u32)),
+                    )
+                    .child("main.rs"),
+            )
             .child(format!("background.primary: {bg_hex}"))
             .child(status)
             .child("Click/T: switch theme | C: edit background.primary | S: save theme")
@@ -139,6 +188,7 @@ impl Render for KeelRoot {
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
+        load_fonts(cx);
         let themes = bundled_themes();
         let default_theme = themes[0].clone();
         cx.set_global(default_theme);

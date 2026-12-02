@@ -26,10 +26,10 @@ We read Fleet to learn behaviour; we implement idiomatic Rust/GPUI; we do not tr
 | Keymap - Eclipse | `reconstructed/src/fleet.plugins.keymaps.Eclipse.frontend/eclipse.json` | reference data | NOT IMPORTED YET |
 | Keymap - SublimeText | `reconstructed/src/fleet.plugins.keymaps.SublimeText.frontend/sublimeText.json` | reference data | NOT IMPORTED YET |
 | Default user keymap | `reconstructed/src/fleet.plugins.keymap.frontend/default_user_keymap.json` | reference data | NOT IMPORTED YET |
-| Icons | `reconstructed/src/fleet.frontend.resources/frontend/icons/` | verify license before redistribution; provenance required | NOT IMPORTED YET |
+| Icons | `reconstructed/src/fleet.frontend.resources/frontend/icons/` | imported with provenance; verify license before redistribution | IMPORTED to `assets/imported/icons/` (P2.3) |
 | Icons (alt) | `reconstructed/src/fleet.frontend/fleet/frontend/icons/` | verify | NOT IMPORTED YET |
-| Fonts - JetBrains Mono | `reconstructed/src/fleet.frontend.resources/frontend/fonts/JetBrainsMono/` | OFL.txt present at `.../JetBrainsMono/OFL.txt`; AUTHORS.txt present | NOT IMPORTED YET |
-| Fonts - Inter | `reconstructed/src/fleet.frontend.resources/frontend/fonts/Inter/` | LICENSE.txt present at `.../Inter/LICENSE.txt` | NOT IMPORTED YET |
+| Fonts - JetBrains Mono | `reconstructed/src/fleet.frontend.resources/frontend/fonts/JetBrainsMono/` | OFL.txt present at `.../JetBrainsMono/OFL.txt`; AUTHORS.txt present | IMPORTED to `assets/imported/fonts/JetBrainsMono/` (P2.3) |
+| Fonts - Inter | `reconstructed/src/fleet.frontend.resources/frontend/fonts/Inter/` | LICENSE.txt present at `.../Inter/LICENSE.txt` | IMPORTED to `assets/imported/fonts/Inter/` (P2.3) |
 | Fonts - NotoColorEmoji | `reconstructed/src/fleet.frontend.resources/frontend/fonts/NotoColorEmoji/` | LICENSE present at `.../NotoColorEmoji/LICENSE` | NOT IMPORTED YET |
 | Action IDs | decompiled action registry under `reconstructed/src/fleet.frontend/fleet/frontend/actions/` and `*/actions/*ActionId*.java` | reconstruct from behavior, do not copy decompiled bodies | NOT RECONSTRUCTED YET |
 
