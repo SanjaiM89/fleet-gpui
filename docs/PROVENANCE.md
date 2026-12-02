@@ -38,12 +38,24 @@ This file records where reference assets were imported from, what was reconstruc
 
 - Proprietary binaries, JetBrains branding beyond what section 5 allows, licensing/auth/telemetry, plugin marketplace, IntelliJ backend bridge, JCEF internals, etc. (see prompt section 4 WON'T).
 
+## Product identity (P0.3)
+
+| Field | Value |
+|---|---|
+| APP_NAME | `keel` |
+| APP_DISPLAY_NAME | `Keel` |
+| CRATE_PREFIX | `keel` |
+| BINARY_NAME | `keel` |
+| GitHub repo | `SanjaiM89/fleet-gpui` (repo name contains "fleet" per initial variable; crate/binary/package names in-repo do NOT use "fleet" or "jetbrains") |
+
+All crates, binaries, and packages inside this work repo will use the `keel`/`keel_*` prefix. No "Fleet" or "JetBrains" in crate, binary, or package names.
+
 ## Open decisions (owner must decide)
 
 | Decision | Status | Notes |
 |---|---|---|
 | LICENSE for this repo | **BLOCKER - owner must decide** | No license file added. Do not assume Apache/MIT/proprietary. |
-| Product name/branding | **BLOCKER - owner must decide** | Binary/package must not be named "Fleet"; provisional name TBD in P0.3. |
+| Product name/branding final confirmation | **OPEN - owner may override** | Provisional name `Keel` chosen in P0.3; owner can rename before public release. |
 | Public release | **BLOCKER - owner must decide** | Repo is private; do not make public (L7). |
 
 ## AppImage
