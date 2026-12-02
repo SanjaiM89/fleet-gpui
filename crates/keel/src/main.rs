@@ -1379,6 +1379,10 @@ impl KeelRoot {
         let mut results = Vec::new();
         match self.goto_mode {
             GotoMode::File => {
+                let line_q = q.trim_start_matches(':');
+                if !line_q.is_empty() && line_q.chars().all(|c| c.is_ascii_digit()) {
+                    results.push(format!("line:{line_q}"));
+                }
                 if let Some(ws) = &self.workspace {
                     let mut files = Vec::new();
                     collect_files(&ws.root, &mut files, 0);
@@ -1434,8 +1438,28 @@ impl KeelRoot {
         };
         match self.goto_mode {
             GotoMode::File => {
+                if let Some(n) = sel
+                    .strip_prefix("line:")
+                    .and_then(|n| n.parse::<usize>().ok())
+                {
+                    let mut off = 0usize;
+                    let mut target = 0usize;
+                    for (i, line) in self.editor.text.split('\n').enumerate() {
+                        if i + 1 == n {
+                            target = off;
+                            break;
+                        }
+                        off += line.len() + 1;
+                        target = off.min(self.editor.text.len());
+                    }
+                    self.editor.cursor = target.min(self.editor.text.len());
+                    self.editor.selection_anchor = None;
+                    self.show_goto = false;
+                    cx.notify();
+                    return;
+                }
                 if let Some(ws) = &self.workspace {
-                    let path = ws.root.join(sel);
+                    let path = ws.root.join(&sel);
                     self.show_goto = false;
                     self.open_file_in_editor(path, cx);
                     return;
