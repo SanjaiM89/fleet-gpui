@@ -168,6 +168,9 @@ struct KeelRoot {
     editor_find_matches: Vec<usize>,
     editor_find_index: usize,
     file_op: Option<(FileOpKind, String)>,
+    show_editor_replace: bool,
+    editor_replace_query: String,
+    editor_find_focus_replace: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -342,6 +345,22 @@ impl KeelRoot {
         }
     }
 
+    fn replace_current_match(&mut self) {
+        if let Some(pos) = self
+            .editor_find_matches
+            .get(self.editor_find_index)
+            .cloned()
+        {
+            let qlen = self.editor_find_query.len();
+            if pos + qlen <= self.editor.text.len() {
+                self.editor.cursor = pos + qlen;
+                self.editor.selection_anchor = Some(pos);
+                self.editor.insert(&self.editor_replace_query.clone());
+                self.refresh_editor_find();
+                self.jump_editor_find();
+            }
+        }
+    }
     fn jump_editor_find(&mut self) {
         if let Some(&pos) = self.editor_find_matches.get(self.editor_find_index) {
             self.editor.cursor = pos.min(self.editor.text.len());
@@ -642,32 +661,53 @@ impl KeelRoot {
             match key {
                 "escape" => {
                     self.show_editor_find = false;
+                    self.show_editor_replace = false;
+                    self.editor_find_focus_replace = false;
                     self.status = "Find closed".into();
                 }
+                "tab" => {
+                    if self.show_editor_replace {
+                        self.editor_find_focus_replace = !self.editor_find_focus_replace;
+                    }
+                }
                 "enter" => {
-                    if !self.editor_find_matches.is_empty() {
+                    if self.show_editor_replace && self.editor_find_focus_replace {
+                        self.replace_current_match();
+                    } else if !self.editor_find_matches.is_empty() {
                         self.editor_find_index =
                             (self.editor_find_index + 1) % self.editor_find_matches.len();
                         self.jump_editor_find();
                     }
                 }
                 "backspace" => {
-                    self.editor_find_query.pop();
-                    self.refresh_editor_find();
-                    self.jump_editor_find();
+                    if self.show_editor_replace && self.editor_find_focus_replace {
+                        self.editor_replace_query.pop();
+                    } else {
+                        self.editor_find_query.pop();
+                        self.refresh_editor_find();
+                        self.jump_editor_find();
+                    }
                 }
                 _ => {
                     if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
                         if !c.is_control() {
-                            self.editor_find_query.push(c);
+                            if self.show_editor_replace && self.editor_find_focus_replace {
+                                self.editor_replace_query.push(c);
+                            } else {
+                                self.editor_find_query.push(c);
+                                self.refresh_editor_find();
+                                self.jump_editor_find();
+                            }
+                        }
+                    } else if key == "space" {
+                        if self.show_editor_replace && self.editor_find_focus_replace {
+                            self.editor_replace_query.push(' ');
+                        } else {
+                            self.editor_find_query.push(' ');
                             self.refresh_editor_find();
                             self.jump_editor_find();
                         }
-                    } else if key == "space" {
-                        self.editor_find_query.push(' ');
-                        self.refresh_editor_find();
-                        self.jump_editor_find();
                     }
                 }
             }
@@ -908,6 +948,10 @@ impl KeelRoot {
             && !self.show_terminal
         {
             self.show_editor_find = !self.show_editor_find;
+            if !self.show_editor_find {
+                self.show_editor_replace = false;
+                self.editor_find_focus_replace = false;
+            }
             self.refresh_editor_find();
             cx.notify();
             return;
@@ -1796,17 +1840,24 @@ impl Render for KeelRoot {
             } else {
                 self.editor_find_index + 1
             };
+            let find_label = if self.show_editor_replace && !self.editor_find_focus_replace {
+                format!("Find: [{}]", self.editor_find_query)
+            } else {
+                format!("Find: {}", self.editor_find_query)
+            };
+            let repl = if self.show_editor_replace {
+                if self.editor_find_focus_replace {
+                    format!("  Replace: [{}]", self.editor_replace_query)
+                } else {
+                    format!("  Replace: {}", self.editor_replace_query)
+                }
+            } else {
+                String::new()
+            };
             root = root.child(
-                div()
-                    .mt(px(8.0))
-                    .p(px(8.0))
-                    .bg(rgb(((panel_bg.r as u32) << 16)
-                        | ((panel_bg.g as u32) << 8)
-                        | panel_bg.b as u32))
-                    .child(format!(
-                        "Find: {}  ({}/{})  Esc close, Enter next",
-                        self.editor_find_query, idx, count
-                    )),
+                div().mt(px(8.0)).p(px(8.0))
+                    .bg(rgb(((panel_bg.r as u32) << 16) | ((panel_bg.g as u32) << 8) | panel_bg.b as u32))
+                    .child(format!("{find_label}{repl}  ({idx}/{count})  Esc close, Enter next/replace, Tab switch")),
             );
         }
         if let Some((kind, input)) = &self.file_op {
@@ -1950,6 +2001,9 @@ fn main() {
                         editor_find_matches: Vec::new(),
                         editor_find_index: 0,
                         file_op: None,
+                        show_editor_replace: false,
+                        editor_replace_query: String::new(),
+                        editor_find_focus_replace: false,
                     };
                     root.refresh_git_status();
 
