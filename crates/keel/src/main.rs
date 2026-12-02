@@ -447,6 +447,44 @@ impl KeelRoot {
             self.git_status = GitStatus::default();
         }
     }
+
+    fn save_active_file(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.editor_path.clone() {
+            match std::fs::write(&path, &self.editor.text) {
+                Ok(_) => {
+                    self.status = format!("Saved {}", path.display());
+                    self.notifications.push(Severity::Info, self.status.clone());
+                    self.refresh_git_status();
+                    self.refresh_diff();
+                    if let Some(lsp) = &self.lsp {
+                        let uri = format!("file://{}", path.display());
+                        self.lsp_version += 1;
+                        let _ = lsp.did_change(&uri, self.lsp_version, &self.editor.text);
+                        let _ = lsp.did_save(&uri, &self.editor.text);
+                    }
+                    if let Some(ws) = &self.workspace {
+                        let base = std::env::var_os("XDG_DATA_HOME")
+                            .map(std::path::PathBuf::from)
+                            .or_else(|| {
+                                std::env::var_os("HOME")
+                                    .map(|h| std::path::PathBuf::from(h).join(".local/share"))
+                            })
+                            .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        let _ = keel_local_history::record_snapshot(
+                            &base,
+                            &ws.root,
+                            &path,
+                            self.editor.text.as_bytes(),
+                        );
+                    }
+                }
+                Err(e) => self.status = format!("Save failed: {e}"),
+            }
+        } else {
+            self.save_theme(cx);
+        }
+        cx.notify();
+    }
     fn save_theme(&mut self, cx: &mut Context<Self>) {
         let theme = cx.global::<KeelTheme>().clone();
         let path = edited_theme_path();
@@ -1052,41 +1090,7 @@ impl KeelRoot {
             return;
         }
         if ctrl && key.eq_ignore_ascii_case("s") {
-            if let Some(path) = self.editor_path.clone() {
-                match std::fs::write(&path, &self.editor.text) {
-                    Ok(_) => {
-                        self.status = format!("Saved {}", path.display());
-                        self.notifications.push(Severity::Info, self.status.clone());
-                        self.refresh_git_status();
-                        self.refresh_diff();
-                        if let Some(lsp) = &self.lsp {
-                            let uri = format!("file://{}", path.display());
-                            self.lsp_version += 1;
-                            let _ = lsp.did_change(&uri, self.lsp_version, &self.editor.text);
-                            let _ = lsp.did_save(&uri, &self.editor.text);
-                        }
-                        if let Some(ws) = &self.workspace {
-                            let base = std::env::var_os("XDG_DATA_HOME")
-                                .map(std::path::PathBuf::from)
-                                .or_else(|| {
-                                    std::env::var_os("HOME")
-                                        .map(|h| std::path::PathBuf::from(h).join(".local/share"))
-                                })
-                                .unwrap_or_else(|| std::path::PathBuf::from("."));
-                            let _ = keel_local_history::record_snapshot(
-                                &base,
-                                &ws.root,
-                                &path,
-                                self.editor.text.as_bytes(),
-                            );
-                        }
-                    }
-                    Err(e) => self.status = format!("Save failed: {e}"),
-                }
-            } else {
-                self.save_theme(cx);
-            }
-            cx.notify();
+            self.save_active_file(cx);
             return;
         }
         if ctrl && key.eq_ignore_ascii_case("z") {
@@ -1320,6 +1324,60 @@ impl KeelRoot {
                                 }
                             }
                         }
+                    }
+                    "save-file" => {
+                        self.save_active_file(cx);
+                        return;
+                    }
+                    "open-settings" => {
+                        self.show_settings = true;
+                        self.settings_filter.clear();
+                        self.settings_selected = 0;
+                        cx.notify();
+                        return;
+                    }
+                    "toggle-left-panel" => {
+                        self.layout.toggle_panel("left");
+                        self.save_layout();
+                        cx.notify();
+                        return;
+                    }
+                    "toggle-right-panel" => {
+                        self.layout.toggle_panel("right");
+                        self.save_layout();
+                        cx.notify();
+                        return;
+                    }
+                    "toggle-bottom-panel" => {
+                        self.layout.toggle_panel("bottom");
+                        self.save_layout();
+                        cx.notify();
+                        return;
+                    }
+                    "terminal/toggle" => {
+                        self.show_terminal = !self.show_terminal;
+                        if self.show_terminal && self.terminal.is_none() {
+                            let shell =
+                                std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+                            self.terminal =
+                                keel_terminal::TerminalSession::spawn(&shell, 24, 80).ok();
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    "find" => {
+                        self.show_editor_find = true;
+                        self.refresh_editor_find();
+                        cx.notify();
+                        return;
+                    }
+                    "find-in-path" => {
+                        self.show_find = !self.show_find;
+                        if self.show_find {
+                            self.refresh_find();
+                        }
+                        cx.notify();
+                        return;
                     }
                     _ => {
                         self.status = format!("Action: {sel} (not bound)");
