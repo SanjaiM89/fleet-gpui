@@ -1924,6 +1924,13 @@ impl KeelRoot {
                 .gap_1()
                 .child("Files");
             let rows = self.filetree.visible_rows();
+            let git_map: std::collections::HashMap<String, String> = self
+                .git_status
+                .entries
+                .iter()
+                .map(|e| (e.path.clone(), format!("{}{}", e.x, e.y)))
+                .collect();
+            let ws_root = self.workspace.as_ref().map(|w| w.root.clone());
             for (idx, row) in rows.iter().enumerate() {
                 let p = row.path.clone();
                 let p2 = row.path.clone();
@@ -1933,6 +1940,17 @@ impl KeelRoot {
                 let icon = if is_dir { ICON_FOLDER } else { ICON_FILE };
                 let name = row.name.clone();
                 let selected = self.selected_file.as_ref() == Some(&row.path);
+                let rel = ws_root
+                    .as_ref()
+                    .and_then(|r| row.path.strip_prefix(r).ok())
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let git_mark = git_map.get(&rel).cloned().unwrap_or_default();
+                let label = if git_mark.is_empty() {
+                    name
+                } else {
+                    format!("{name} [{git_mark}]")
+                };
                 let mut line = div()
                     .id(SharedString::from(format!("ft-{idx}")))
                     .flex()
@@ -1948,7 +1966,7 @@ impl KeelRoot {
                         } else {
                             ""
                         },
-                        name
+                        label
                     ));
                 if selected {
                     line = line.bg(panel_bg_rgb);
