@@ -249,6 +249,19 @@ impl WorkspaceLayout {
             false
         }
     }
+
+    pub fn save_to_file(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+        if let Some(parent) = path.as_ref().parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let s = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        std::fs::write(path, s)
+    }
+
+    pub fn load_from_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        let s = std::fs::read_to_string(path)?;
+        serde_json::from_str(&s).map_err(std::io::Error::other)
+    }
 }
 
 #[cfg(test)]

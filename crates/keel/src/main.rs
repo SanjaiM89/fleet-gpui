@@ -104,6 +104,10 @@ fn recents_path() -> PathBuf {
     config_dir().join("recent_workspaces.json")
 }
 
+fn layout_path() -> PathBuf {
+    config_dir().join("layout.json")
+}
+
 fn load_fonts(cx: &App) {
     let fonts = vec![
         JB_MONO_REGULAR.to_vec().into(),
@@ -380,6 +384,10 @@ impl KeelRoot {
             self.editor_find_matches.push(abs);
             start = abs + q.len().max(1);
         }
+    }
+
+    fn save_layout(&self) {
+        let _ = self.layout.save_to_file(layout_path());
     }
     fn refresh_history(&mut self) {
         self.history_snapshots.clear();
@@ -1000,18 +1008,21 @@ impl KeelRoot {
         }
         if ctrl && key.eq_ignore_ascii_case("l") {
             self.layout.toggle_panel("left");
+            self.save_layout();
             self.status = "Toggled left panel".into();
             cx.notify();
             return;
         }
         if ctrl && key.eq_ignore_ascii_case("r") {
             self.layout.toggle_panel("right");
+            self.save_layout();
             self.status = "Toggled right panel".into();
             cx.notify();
             return;
         }
         if ctrl && key.eq_ignore_ascii_case("b") {
             self.layout.toggle_panel("bottom");
+            self.save_layout();
             self.status = "Toggled bottom panel".into();
             cx.notify();
             return;
@@ -1485,6 +1496,7 @@ impl KeelRoot {
         self.selected_file = Some(path.clone());
         self.refresh_diff();
         self.ensure_lsp_for(&path);
+        self.save_layout();
         if let Some(lsp) = &self.lsp {
             let uri = format!("file://{}", path.display());
             let lang = path.extension().and_then(|e| e.to_str()).unwrap_or("text");
@@ -1966,7 +1978,8 @@ fn main() {
                         recents,
                         open_path_input: String::new(),
                         focus_handle: cx.focus_handle(),
-                        layout: WorkspaceLayout::new_single_group("g1"),
+                        layout: WorkspaceLayout::load_from_file(layout_path())
+                            .unwrap_or_else(|_| WorkspaceLayout::new_single_group("g1")),
                         next_tab: 1,
                         filetree: FileTree::new(),
                         selected_file: None,
