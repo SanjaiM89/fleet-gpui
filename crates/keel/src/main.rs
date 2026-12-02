@@ -1217,12 +1217,61 @@ impl KeelRoot {
             return;
         }
 
+        let shift = event.keystroke.modifiers.shift;
+        if ctrl && key.eq_ignore_ascii_case("a") {
+            self.editor.selection_anchor = Some(0);
+            self.editor.cursor = self.editor.text.len();
+            cx.notify();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("c") {
+            if let Some(range) = self.editor.selection_range() {
+                let text = self.editor.text[range].to_string();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            }
+            cx.notify();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("x") {
+            if let Some(range) = self.editor.selection_range() {
+                let text = self.editor.text[range.clone()].to_string();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                self.editor.insert("");
+            }
+            cx.notify();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("v") {
+            if let Some(item) = cx.read_from_clipboard()
+                && let Some(text) = item.text()
+            {
+                self.editor.insert(&text);
+            }
+            cx.notify();
+            return;
+        }
         match key {
             "backspace" => self.editor.backspace(),
             "delete" => self.editor.delete(),
             "enter" => self.editor.insert("\n"),
-            "left" => self.editor.cursor = prev_boundary(&self.editor.text, self.editor.cursor),
-            "right" => self.editor.cursor = next_boundary(&self.editor.text, self.editor.cursor),
+            "left" => {
+                if shift && self.editor.selection_anchor.is_none() {
+                    self.editor.selection_anchor = Some(self.editor.cursor);
+                }
+                self.editor.cursor = prev_boundary(&self.editor.text, self.editor.cursor);
+                if !shift {
+                    self.editor.selection_anchor = None;
+                }
+            }
+            "right" => {
+                if shift && self.editor.selection_anchor.is_none() {
+                    self.editor.selection_anchor = Some(self.editor.cursor);
+                }
+                self.editor.cursor = next_boundary(&self.editor.text, self.editor.cursor);
+                if !shift {
+                    self.editor.selection_anchor = None;
+                }
+            }
             "space" => self.editor.insert(" "),
             "tab" => self.editor.insert("  "),
             _ => {
