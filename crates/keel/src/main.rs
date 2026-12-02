@@ -145,6 +145,7 @@ struct KeelRoot {
     goto_selected: usize,
     notifications: NotificationCenter,
     image_path: Option<PathBuf>,
+    show_markdown_preview: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -932,6 +933,30 @@ impl KeelRoot {
             if text.is_empty() {
                 editor_col = editor_col.child("   1 |");
             }
+            let is_md = self
+                .editor_path
+                .as_ref()
+                .and_then(|p| p.extension().and_then(|e| e.to_str()))
+                .map(|e| e.eq_ignore_ascii_case("md"))
+                .unwrap_or(false);
+            if self.show_markdown_preview && is_md {
+                editor_col = editor_col.child(div().mt(px(8.0)).child("--- Markdown Preview ---"));
+                for b in keel_markdown::render_blocks(&text) {
+                    match b {
+                        keel_markdown::Block::Heading(lvl, s) => {
+                            editor_col = editor_col.child(format!("H{}: {}", lvl, s))
+                        }
+                        keel_markdown::Block::Paragraph(s) => editor_col = editor_col.child(s),
+                        keel_markdown::Block::Code(s) => {
+                            editor_col = editor_col.child(format!("```\n{}\n```", s))
+                        }
+                        keel_markdown::Block::ListItem(s) => {
+                            editor_col = editor_col.child(format!("- {}", s))
+                        }
+                        keel_markdown::Block::Rule => editor_col = editor_col.child("---"),
+                    }
+                }
+            }
         }
 
         let mut center = div()
@@ -939,7 +964,14 @@ impl KeelRoot {
             .flex_col()
             .flex_1()
             .gap_2()
-            .child(format!("Keel - {ws_name}  |  Theme: {name}"))
+            .child(format!(
+                "Keel - {ws_name}  |  Theme: {name}  |  MD Preview: {} (Ctrl+Shift+M)",
+                if self.show_markdown_preview {
+                    "on"
+                } else {
+                    "off"
+                }
+            ))
             .child(editor_col)
             .child(Self::render_layout_node(&self.layout.editor));
 
@@ -1184,6 +1216,7 @@ fn main() {
                         goto_selected: 0,
                         notifications: NotificationCenter::new(),
                         image_path: None,
+                        show_markdown_preview: false,
                     };
 
                     if let Some(theme_name) = root

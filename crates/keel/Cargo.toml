@@ -18,3 +18,4 @@ keel_filetree = { path = "../keel_filetree" }
 keel_editor = { path = "../keel_editor" }
 keel_actions = { path = "../keel_actions" }
 keel_notifications = { path = "../keel_notifications" }
+keel_markdown = { path = "../keel_markdown" }
