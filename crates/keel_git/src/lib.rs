@@ -118,6 +118,20 @@ pub fn stage_all(dir: &Path) -> Result<(), String> {
     }
 }
 
+pub fn diff_file(dir: &Path, path: &str, staged: bool) -> String {
+    let mut args = vec!["diff", "--no-color"];
+    if staged {
+        args.push("--cached");
+    }
+    args.push("--");
+    args.push(path);
+    let out = Command::new("git").arg("-C").arg(dir).args(&args).output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +182,24 @@ mod tests {
         let st2 = status(&dir);
         let e2 = st2.entries.iter().find(|e| e.path == "a.txt").unwrap();
         assert_eq!(e2.x, '?');
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diff_file_staged() {
+        let dir = std::env::temp_dir().join(format!("keel-git-diff-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "a\n").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "init"]);
+        fs::write(dir.join("a.txt"), "b\n").unwrap();
+        stage(&dir, "a.txt").unwrap();
+        let d = diff_file(&dir, "a.txt", true);
+        assert!(d.contains("+b"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

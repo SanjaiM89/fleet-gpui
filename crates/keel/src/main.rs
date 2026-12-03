@@ -997,6 +997,51 @@ impl KeelRoot {
                                 self.refresh_git_status();
                                 self.status = "Staged all".into();
                             }
+                        } else if key.eq_ignore_ascii_case("d")
+                            && let (Some(ws), Some(entry)) =
+                                (&self.workspace, git_entries.get(self.git_panel_selected))
+                        {
+                            let staged = entry.x != ' ' && entry.x != '?';
+                            let raw = if entry.x == '?' {
+                                std::fs::read_to_string(ws.root.join(&entry.path))
+                                    .unwrap_or_default()
+                                    .lines()
+                                    .map(|l| format!("+{l}"))
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            } else {
+                                keel_git::diff_file(&ws.root, &entry.path, staged)
+                            };
+                            let raw = if raw.is_empty() && !staged {
+                                keel_git::diff_file(&ws.root, &entry.path, false)
+                            } else {
+                                raw
+                            };
+                            self.diff_lines = raw
+                                .lines()
+                                .map(|line| {
+                                    let kind = if line.starts_with('+') && !line.starts_with("+++")
+                                    {
+                                        keel_diff::DiffKind::Add
+                                    } else if line.starts_with('-') && !line.starts_with("---") {
+                                        keel_diff::DiffKind::Remove
+                                    } else {
+                                        keel_diff::DiffKind::Context
+                                    };
+                                    keel_diff::DiffLine {
+                                        kind,
+                                        text: line.to_string(),
+                                    }
+                                })
+                                .collect();
+                            self.show_diff = true;
+                            self.show_git_panel = false;
+                            if let Some(p) =
+                                self.layout.panels.iter_mut().find(|p| p.id == "bottom")
+                            {
+                                p.visible = true;
+                            }
+                            self.status = format!("Diff: {}", entry.path);
                         }
                     } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
@@ -2233,7 +2278,7 @@ impl KeelRoot {
                     "message"
                 };
                 panel = panel.child(format!(
-                    "Git Panel (Tab focus:{focus}, Enter stage/unstage or commit, s/u/a, Esc close)"
+                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d, Esc close)"
                 ));
                 panel = panel.child(format!(
                     "Branch: {}  Changed: {}",
