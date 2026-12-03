@@ -1415,22 +1415,43 @@ impl KeelRoot {
                         } else if key.eq_ignore_ascii_case("b")
                             && let Some(ws) = &self.workspace
                         {
-                            let lines = keel_git::branches(&ws.root);
-                            self.diff_lines = lines
-                                .into_iter()
-                                .map(|t| keel_diff::DiffLine {
-                                    kind: keel_diff::DiffKind::Context,
-                                    text: t,
-                                })
-                                .collect();
-                            self.show_diff = true;
-                            self.show_git_panel = false;
-                            if let Some(p) =
-                                self.layout.panels.iter_mut().find(|p| p.id == "bottom")
+                            if event.keystroke.modifiers.shift
+                                && let Some(entry) = git_entries.get(self.git_panel_selected)
                             {
-                                p.visible = true;
+                                let lines = keel_git::blame_file(&ws.root, &entry.path, 120);
+                                self.diff_lines = lines
+                                    .into_iter()
+                                    .map(|t| keel_diff::DiffLine {
+                                        kind: keel_diff::DiffKind::Context,
+                                        text: t,
+                                    })
+                                    .collect();
+                                self.show_diff = true;
+                                self.show_git_panel = false;
+                                if let Some(p) =
+                                    self.layout.panels.iter_mut().find(|p| p.id == "bottom")
+                                {
+                                    p.visible = true;
+                                }
+                                self.status = "Git blame".into();
+                            } else {
+                                let lines = keel_git::branches(&ws.root);
+                                self.diff_lines = lines
+                                    .into_iter()
+                                    .map(|t| keel_diff::DiffLine {
+                                        kind: keel_diff::DiffKind::Context,
+                                        text: t,
+                                    })
+                                    .collect();
+                                self.show_diff = true;
+                                self.show_git_panel = false;
+                                if let Some(p) =
+                                    self.layout.panels.iter_mut().find(|p| p.id == "bottom")
+                                {
+                                    p.visible = true;
+                                }
+                                self.status = "Git branches".into();
                             }
-                            self.status = "Git branches".into();
                         }
                     } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
@@ -2735,7 +2756,7 @@ impl KeelRoot {
                     "message"
                 };
                 panel = panel.child(format!(
-                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r/l/b, Esc close)"
+                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r/l/b/B, Esc close)"
                 ));
                 panel = panel.child(format!(
                     "Branch: {}  Changed: {}",

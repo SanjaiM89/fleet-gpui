@@ -163,6 +163,22 @@ pub fn branches(dir: &Path) -> Vec<String> {
     }
 }
 
+pub fn blame_file(dir: &Path, path: &str, max_lines: usize) -> Vec<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["blame", "--max-count=200", "-n", "--", path])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .take(max_lines)
+            .map(|l| l.to_string())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
