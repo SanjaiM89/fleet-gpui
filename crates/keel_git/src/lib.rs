@@ -132,6 +132,21 @@ pub fn diff_file(dir: &Path, path: &str, staged: bool) -> String {
     }
 }
 
+pub fn log_head(dir: &Path, limit: usize) -> Vec<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["log", "--oneline", &format!("-{limit}")])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(|l| l.to_string())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +215,23 @@ mod tests {
         stage(&dir, "a.txt").unwrap();
         let d = diff_file(&dir, "a.txt", true);
         assert!(d.contains("+b"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_head_returns_commits() {
+        let dir = std::env::temp_dir().join(format!("keel-git-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "init"]);
+        let log = log_head(&dir, 10);
+        assert!(!log.is_empty());
+        assert!(log[0].contains("init"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -308,6 +308,7 @@ impl KeelRoot {
         }
         self.refresh_find();
         self.refresh_git_status();
+        let _ = self.filetree.refresh();
         self.status = format!("Replaced in {changed} files");
     }
     fn refresh_find(&mut self) {
@@ -1379,6 +1380,25 @@ impl KeelRoot {
                         } else if key.eq_ignore_ascii_case("r") {
                             self.refresh_git_status();
                             self.status = "Git status refreshed".into();
+                        } else if key.eq_ignore_ascii_case("l")
+                            && let Some(ws) = &self.workspace
+                        {
+                            let lines = keel_git::log_head(&ws.root, 30);
+                            self.diff_lines = lines
+                                .into_iter()
+                                .map(|t| keel_diff::DiffLine {
+                                    kind: keel_diff::DiffKind::Context,
+                                    text: t,
+                                })
+                                .collect();
+                            self.show_diff = true;
+                            self.show_git_panel = false;
+                            if let Some(p) =
+                                self.layout.panels.iter_mut().find(|p| p.id == "bottom")
+                            {
+                                p.visible = true;
+                            }
+                            self.status = "Git log".into();
                         }
                     } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
@@ -1986,6 +2006,7 @@ impl KeelRoot {
                     "keel:rename-selected",
                     "keel:delete-line",
                     "keel:duplicate-line",
+                    "keel:refresh-filetree",
                 ] {
                     if q.is_empty() || cmd.contains(&q) {
                         results.push(cmd.to_string());
@@ -2072,6 +2093,10 @@ impl KeelRoot {
                     }
                     "keel:duplicate-line" => {
                         self.editor.duplicate_line();
+                    }
+                    "keel:refresh-filetree" => {
+                        let _ = self.filetree.refresh();
+                        self.status = "File tree refreshed".into();
                     }
                     "keel:delete-selected" => {
                         if let Some(path) = self.selected_file.clone().or(self.editor_path.clone())
@@ -2678,7 +2703,7 @@ impl KeelRoot {
                     "message"
                 };
                 panel = panel.child(format!(
-                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r, Esc close)"
+                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r/l, Esc close)"
                 ));
                 panel = panel.child(format!(
                     "Branch: {}  Changed: {}",
