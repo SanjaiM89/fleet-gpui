@@ -97,6 +97,13 @@ impl FileTree {
         Ok(())
     }
 
+    pub fn reveal(&mut self, path: &Path) -> io::Result<()> {
+        if let Some(root) = self.root.as_mut() {
+            reveal_node(root, path)?;
+        }
+        Ok(())
+    }
+
     pub fn create_file(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
@@ -207,6 +214,30 @@ fn collect_rows(node: &FileNode, rows: &mut Vec<FileRow>) {
     }
 }
 
+fn reveal_node(node: &mut FileNode, target: &Path) -> io::Result<bool> {
+    if node.path == target {
+        return Ok(true);
+    }
+    if !node.is_dir {
+        return Ok(false);
+    }
+    // Check if target is under this node
+    let is_ancestor = target.starts_with(&node.path);
+    if !is_ancestor {
+        return Ok(false);
+    }
+    if !node.children_loaded {
+        load_children(node)?;
+    }
+    node.expanded = true;
+    for child in &mut node.children {
+        if reveal_node(child, target)? {
+            return Ok(true);
+        }
+    }
+    Ok(is_ancestor)
+}
+
 fn refresh_node(node: &mut FileNode) -> io::Result<()> {
     if !node.is_dir {
         return Ok(());
@@ -287,6 +318,20 @@ mod tests {
         assert!(d.is_dir());
         ft.delete_path(&f2).unwrap();
         assert!(!f2.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reveal_expands_ancestors() {
+        let root = tmp("reveal");
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        let f = root.join("a/b/c.txt");
+        fs::write(&f, "c").unwrap();
+        let mut ft = FileTree::new();
+        ft.set_root(&root).unwrap();
+        ft.reveal(&f).unwrap();
+        let rows = ft.visible_rows();
+        assert!(rows.iter().any(|r| r.path == f));
         let _ = fs::remove_dir_all(root);
     }
 }

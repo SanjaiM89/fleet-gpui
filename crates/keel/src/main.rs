@@ -2548,6 +2548,8 @@ impl KeelRoot {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
         );
         self.image_path = None;
+        let _ = self.filetree.reveal(&path);
+        self.selected_file = Some(path.clone());
         if is_image {
             self.editor = EditorBuffer::new(String::new());
             self.editor_path = Some(path.clone());
