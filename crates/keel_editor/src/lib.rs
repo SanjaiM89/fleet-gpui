@@ -120,9 +120,12 @@ impl EditorBuffer {
         } else if line_start == 0 {
             self.text.replace_range(0..line_end, "");
             self.cursor = 0;
-        } else {
+        } else if line_end == self.text.len() {
             self.text.replace_range(line_start - 1..line_end, "");
             self.cursor = (line_start - 1).min(self.text.len());
+        } else {
+            self.text.replace_range(line_start..line_end, "");
+            self.cursor = line_start.min(self.text.len());
         }
         self.selection_anchor = None;
     }
@@ -225,5 +228,41 @@ impl Render for EditorView {
             }
             cx.notify();
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EditorBuffer;
+
+    #[test]
+    fn insert_and_backspace() {
+        let mut b = EditorBuffer::new(String::new());
+        b.insert("abc");
+        assert_eq!(b.text, "abc");
+        b.backspace();
+        assert_eq!(b.text, "ab");
+    }
+
+    #[test]
+    fn undo_redo() {
+        let mut b = EditorBuffer::new(String::new());
+        b.insert("a");
+        b.insert("b");
+        b.undo();
+        assert_eq!(b.text, "a");
+        b.redo();
+        assert_eq!(b.text, "ab");
+    }
+
+    #[test]
+    fn delete_line_and_duplicate() {
+        let mut b = EditorBuffer::new("one\ntwo\nthree".to_string());
+        b.cursor = 5; // inside "two"
+        b.delete_line();
+        assert_eq!(b.text, "one\nthree");
+        b.cursor = 0;
+        b.duplicate_line();
+        assert!(b.text.starts_with("one\none\n"));
     }
 }

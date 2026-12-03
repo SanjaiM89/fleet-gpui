@@ -1,5 +1,8 @@
 # Ledger
 
+> **§1.3 audit status (2026-12-03): NOT COMPLETE.** This ledger records implemented foundations and known gaps. Many cards are marked DONE at foundation level with explicit gaps; they are **not** claimed as full Fleet 1.48.261 parity/DoD closure. Cards not yet audited/implemented are listed as `NOT_AUDITED`. A full card-by-card MUST+SHOULD audit with evidence is still required before any §1.3 completion claim.
+
+
 | Card | Status | Commit | Tests (pass/total) | Evidence (command, date) | Trailer-clean | Notes |
 |---|---|---|---:|---|---|---|
 | P0.1 | DONE | 816e4e3c713056ba0b98acbd4c3b5bf364424fc4 | N/A | `find/wc/du` audit commands, 2026-12-02 | yes | docs/reference_audit.md created |
@@ -32,3 +35,15 @@
 | P4.13 | DONE | c73606de641d50475aa98399a2dd68fdf52d11ff | 0/0 | workspace gates green; Ctrl+H find/replace bar with Tab switch, Enter replace+next, 2026-12-02 | yes | foundation: single replace flow, no replace-all, case-insensitive ASCII-byte matching limitation |
 | P4.14 | DONE | ad6f4cd0699d65288fd8071fe453ec976e26fcb0 | 3/3 (keel_layout) | `cargo test -p keel_layout` 3 passed; workspace gates green; layout save/load to config dir, load on startup, save on panel toggle/open, 2026-12-02 | yes | foundation: basic persistence only; no per-workspace layout, no session restore of buffers/cursor |
 | P4.15 | DONE | 9f0b96a | 3/3 (keel_git) | `cargo test -p keel_git` 3 passed; workspace fmt/clippy/test green, 2026-12-03 | yes | foundation: stage/unstage/stage-all, commit, d=diff, o=open, r=refresh; still missing blame, branch switch, log, hunk staging |
+
+## Not yet audited / incomplete card ranges
+
+| Card | Status | Commit | Tests (pass/total) | Evidence (command, date) | Trailer-clean | Notes |
+|---|---|---|---:|---|---|---|
+| P5.x | NOT_AUDITED | - | - | - | - | Card range not yet audited in this ledger; DoD/evidence required before status claim |
+| P6.x | NOT_AUDITED | - | - | - | - | Card range not yet audited in this ledger; DoD/evidence required before status claim |
+| P7.x | NOT_AUDITED | - | - | - | - | Card range not yet audited in this ledger; DoD/evidence required before status claim |
+| P8.x | NOT_AUDITED | - | - | - | - | Card range not yet audited in this ledger; DoD/evidence required before status claim |
+| P9.1 | NOT_AUDITED | - | - | - | - | Not audited; verify scope/DoD against prompt |
+| P9.2 | NOT_AUDITED | - | - | - | - | Not audited; verify scope/DoD against prompt |
+| P9.3 | NOT_AUDITED | - | - | - | - | Not audited; verify scope/DoD against prompt |

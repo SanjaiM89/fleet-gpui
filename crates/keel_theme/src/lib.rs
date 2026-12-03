@@ -187,21 +187,19 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn fleet_ref() -> PathBuf {
-        PathBuf::from(
-            std::env::var("FLEET_REF")
-                .expect("FLEET_REF env var required for theme round-trip tests"),
-        )
-    }
-
-    fn theme_path(name: &str) -> PathBuf {
-        fleet_ref()
+    fn fleet_theme_path(name: &str) -> Option<PathBuf> {
+        let root = std::env::var("FLEET_REF").ok()?;
+        let path = PathBuf::from(root)
             .join("reconstructed/src/fleet.themes/fleet/themes")
-            .join(name)
+            .join(name);
+        if path.exists() { Some(path) } else { None }
     }
 
     fn round_trip(name: &str) {
-        let path = theme_path(name);
+        let Some(path) = fleet_theme_path(name) else {
+            eprintln!("skipping {name}: FLEET_REF/theme not available");
+            return;
+        };
         let original = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         let original_value: serde_json::Value =
@@ -229,24 +227,23 @@ mod tests {
         round_trip("light.json");
     }
 
-    fn resolve_snapshot(name: &str) -> String {
-        let path = theme_path(name);
-        let original = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-        let theme = ThemeFile::from_json_str(&original).expect("parse theme struct");
-        let resolved = resolve_theme_colors(&theme);
-        let mut lines: Vec<String> = resolved
-            .iter()
-            .map(|(k, c)| format!("{k}={}", c.to_hex()))
-            .collect();
-        lines.sort();
-        lines.join("\n") + "\n"
-    }
-
     #[test]
     fn palette_resolve() {
         for name in ["dark.json", "dark_purple.json", "light.json"] {
-            let snap = resolve_snapshot(name);
+            let Some(path) = fleet_theme_path(name) else {
+                eprintln!("skipping {name}: FLEET_REF/theme not available");
+                continue;
+            };
+            let original = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+            let theme = ThemeFile::from_json_str(&original).expect("parse theme struct");
+            let resolved = resolve_theme_colors(&theme);
+            let mut lines: Vec<String> = resolved
+                .iter()
+                .map(|(k, c)| format!("{k}={}", c.to_hex()))
+                .collect();
+            lines.sort();
+            let snap = lines.join("\n") + "\n";
             let snap_name = name.replace(".json", ".resolved.txt");
             let snap_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("snapshots")
