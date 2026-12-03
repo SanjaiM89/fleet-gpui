@@ -66,6 +66,58 @@ pub fn status(dir: &Path) -> GitStatus {
     GitStatus { branch, entries }
 }
 
+pub fn stage(dir: &Path, path: &str) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["add", "--", path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+pub fn unstage(dir: &Path, path: &str) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["restore", "--staged", "--", path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    // Fallback for repos without HEAD (initial commit not yet created)
+    let out2 = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rm", "--cached", "--", path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out2.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out2.stderr).trim().to_string())
+    }
+}
+
+pub fn stage_all(dir: &Path) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["add", "-A"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +148,26 @@ mod tests {
         let st = status(&dir);
         assert!(is_repo(&dir));
         assert!(st.entries.iter().any(|e| e.path == "a.txt"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_unstage_file() {
+        let dir = std::env::temp_dir().join(format!("keel-git-stage-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "hi").unwrap();
+        stage(&dir, "a.txt").unwrap();
+        let st = status(&dir);
+        let e = st.entries.iter().find(|e| e.path == "a.txt").unwrap();
+        assert_eq!(e.x, 'A');
+        unstage(&dir, "a.txt").unwrap();
+        let st2 = status(&dir);
+        let e2 = st2.entries.iter().find(|e| e.path == "a.txt").unwrap();
+        assert_eq!(e2.x, '?');
         let _ = fs::remove_dir_all(&dir);
     }
 }

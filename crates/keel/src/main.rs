@@ -178,6 +178,8 @@ struct KeelRoot {
     editor_find_focus_replace: bool,
     show_git_panel: bool,
     git_commit_msg: String,
+    git_panel_selected: usize,
+    git_panel_file_focus: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -456,6 +458,12 @@ impl KeelRoot {
             self.git_status = keel_git::status(&ws.root);
         } else {
             self.git_status = GitStatus::default();
+        }
+        let n = self.git_status.entries.len();
+        if n == 0 {
+            self.git_panel_selected = 0;
+        } else if self.git_panel_selected >= n {
+            self.git_panel_selected = n - 1;
         }
     }
 
@@ -864,56 +872,133 @@ impl KeelRoot {
         }
 
         if self.show_git_panel {
+            let git_entries: Vec<keel_git::GitStatusEntry> = self.git_status.entries.clone();
             match key {
                 "escape" => {
                     self.show_git_panel = false;
+                    self.git_panel_file_focus = false;
                     self.status = "Git panel closed".into();
                 }
+                "tab" => {
+                    self.git_panel_file_focus = !self.git_panel_file_focus;
+                }
+                "up" => {
+                    if self.git_panel_file_focus {
+                        self.git_panel_selected = self.git_panel_selected.saturating_sub(1);
+                    }
+                }
+                "down" => {
+                    if self.git_panel_file_focus && !git_entries.is_empty() {
+                        self.git_panel_selected =
+                            (self.git_panel_selected + 1).min(git_entries.len() - 1);
+                    }
+                }
                 "enter" => {
-                    if let Some(ws) = &self.workspace {
+                    if self.git_panel_file_focus {
+                        if let (Some(ws), Some(entry)) =
+                            (&self.workspace, git_entries.get(self.git_panel_selected))
+                        {
+                            let is_staged = entry.x != ' ' && entry.x != '?';
+                            let res = if is_staged {
+                                keel_git::unstage(&ws.root, &entry.path)
+                            } else {
+                                keel_git::stage(&ws.root, &entry.path)
+                            };
+                            match res {
+                                Ok(()) => {
+                                    self.refresh_git_status();
+                                    let n = self.git_status.entries.len();
+                                    if n == 0 {
+                                        self.git_panel_selected = 0;
+                                    } else if self.git_panel_selected >= n {
+                                        self.git_panel_selected = n - 1;
+                                    }
+                                    self.status = if is_staged {
+                                        "Unstaged file".into()
+                                    } else {
+                                        "Staged file".into()
+                                    };
+                                }
+                                Err(e) => self.status = format!("Git stage failed: {e}"),
+                            }
+                        }
+                    } else if let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) {
                         let msg = self.git_commit_msg.trim().to_string();
                         if !msg.is_empty() {
-                            let add = std::process::Command::new("git")
+                            let staged = self
+                                .git_status
+                                .entries
+                                .iter()
+                                .any(|e| e.x != ' ' && e.x != '?');
+                            if !staged {
+                                let _ = keel_git::stage_all(&root);
+                                self.refresh_git_status();
+                            }
+                            let c = std::process::Command::new("git")
                                 .arg("-C")
-                                .arg(&ws.root)
-                                .args(["add", "-A"])
+                                .arg(&root)
+                                .args(["commit", "-m", &msg])
                                 .output();
-                            if add.as_ref().map(|o| o.status.success()).unwrap_or(false) {
-                                let c = std::process::Command::new("git")
-                                    .arg("-C")
-                                    .arg(&ws.root)
-                                    .args(["commit", "-m", &msg])
-                                    .output();
-                                match c {
-                                    Ok(o) if o.status.success() => {
-                                        self.status = "Git commit ok".into();
-                                        self.git_commit_msg.clear();
-                                        self.refresh_git_status();
-                                    }
-                                    Ok(o) => {
-                                        self.status = format!(
-                                            "Git commit failed: {}",
-                                            String::from_utf8_lossy(&o.stderr)
-                                                .lines()
-                                                .next()
-                                                .unwrap_or("")
-                                        );
-                                    }
-                                    Err(e) => {
-                                        self.status = format!("Git commit failed: {e}");
-                                    }
+                            match c {
+                                Ok(o) if o.status.success() => {
+                                    self.status = "Git commit ok".into();
+                                    self.git_commit_msg.clear();
+                                    self.refresh_git_status();
                                 }
-                            } else {
-                                self.status = "git add failed".into();
+                                Ok(o) => {
+                                    self.status = format!(
+                                        "Git commit failed: {}",
+                                        String::from_utf8_lossy(&o.stderr)
+                                            .lines()
+                                            .next()
+                                            .unwrap_or("")
+                                    );
+                                }
+                                Err(e) => {
+                                    self.status = format!("Git commit failed: {e}");
+                                }
                             }
                         }
                     }
                 }
                 "backspace" => {
-                    self.git_commit_msg.pop();
+                    if !self.git_panel_file_focus {
+                        self.git_commit_msg.pop();
+                    }
                 }
                 _ => {
-                    if key_char.len() == 1 {
+                    if self.git_panel_file_focus {
+                        if key.eq_ignore_ascii_case("s")
+                            && let (Some(ws), Some(entry)) =
+                                (&self.workspace, git_entries.get(self.git_panel_selected))
+                        {
+                            if let Err(e) = keel_git::stage(&ws.root, &entry.path) {
+                                self.status = format!("Stage failed: {e}");
+                            } else {
+                                self.refresh_git_status();
+                                self.status = "Staged file".into();
+                            }
+                        } else if key.eq_ignore_ascii_case("u")
+                            && let (Some(ws), Some(entry)) =
+                                (&self.workspace, git_entries.get(self.git_panel_selected))
+                        {
+                            if let Err(e) = keel_git::unstage(&ws.root, &entry.path) {
+                                self.status = format!("Unstage failed: {e}");
+                            } else {
+                                self.refresh_git_status();
+                                self.status = "Unstaged file".into();
+                            }
+                        } else if key.eq_ignore_ascii_case("a")
+                            && let Some(ws) = &self.workspace
+                        {
+                            if let Err(e) = keel_git::stage_all(&ws.root) {
+                                self.status = format!("Stage all failed: {e}");
+                            } else {
+                                self.refresh_git_status();
+                                self.status = "Staged all".into();
+                            }
+                        }
+                    } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
                         if !c.is_control() {
                             self.git_commit_msg.push(c);
@@ -2142,33 +2227,34 @@ impl KeelRoot {
                 .flex_col()
                 .gap_0();
             if self.show_git_panel {
-                panel = panel.child("Git Panel (Ctrl+Shift+G toggle, Enter commit, Esc close)");
+                let focus = if self.git_panel_file_focus {
+                    "files"
+                } else {
+                    "message"
+                };
+                panel = panel.child(format!(
+                    "Git Panel (Tab focus:{focus}, Enter stage/unstage or commit, s/u/a, Esc close)"
+                ));
                 panel = panel.child(format!(
                     "Branch: {}  Changed: {}",
                     self.git_status.branch.as_deref().unwrap_or("-"),
                     self.git_status.entries.len()
                 ));
-                let staged: Vec<_> = self
-                    .git_status
-                    .entries
-                    .iter()
-                    .filter(|e| e.x != ' ' && e.x != '?')
-                    .collect();
-                let unstaged: Vec<_> = self
-                    .git_status
-                    .entries
-                    .iter()
-                    .filter(|e| e.y != ' ' || e.x == '?')
-                    .collect();
-                panel = panel.child(format!("Staged ({}):", staged.len()));
-                for e in staged.iter().take(10) {
-                    panel = panel.child(format!("  {}{} {}", e.x, e.y, e.path));
+                for (i, e) in self.git_status.entries.iter().take(20).enumerate() {
+                    let marker = if self.git_panel_file_focus && i == self.git_panel_selected {
+                        ">"
+                    } else {
+                        " "
+                    };
+                    let staged = e.x != ' ' && e.x != '?';
+                    let tag = if staged { "S" } else { "U" };
+                    panel = panel.child(format!("{marker}[{tag}] {}{} {}", e.x, e.y, e.path));
                 }
-                panel = panel.child(format!("Unstaged ({}):", unstaged.len()));
-                for e in unstaged.iter().take(10) {
-                    panel = panel.child(format!("  {}{} {}", e.x, e.y, e.path));
-                }
-                panel = panel.child(format!("Commit message: {}", self.git_commit_msg));
+                let msg_prefix = if self.git_panel_file_focus { " " } else { ">" };
+                panel = panel.child(format!(
+                    "{msg_prefix}Commit message: {}",
+                    self.git_commit_msg
+                ));
             } else if self.show_terminal {
                 panel = panel.child("Terminal (Ctrl+Shift+T toggle, Esc close)");
                 let out = self
@@ -2577,6 +2663,8 @@ fn main() {
                         editor_find_focus_replace: false,
                         show_git_panel: false,
                         git_commit_msg: String::new(),
+                        git_panel_selected: 0,
+                        git_panel_file_focus: false,
                     };
                     root.refresh_git_status();
 
