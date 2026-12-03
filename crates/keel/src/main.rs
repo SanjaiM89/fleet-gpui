@@ -1126,6 +1126,16 @@ impl KeelRoot {
                                 p.visible = true;
                             }
                             self.status = format!("Diff: {}", entry.path);
+                        } else if key.eq_ignore_ascii_case("o")
+                            && let (Some(ws), Some(entry)) =
+                                (&self.workspace, git_entries.get(self.git_panel_selected))
+                        {
+                            let path = ws.root.join(&entry.path);
+                            self.open_file_in_editor(path, cx);
+                            return;
+                        } else if key.eq_ignore_ascii_case("r") {
+                            self.refresh_git_status();
+                            self.status = "Git status refreshed".into();
                         }
                     } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
@@ -2398,7 +2408,7 @@ impl KeelRoot {
                     "message"
                 };
                 panel = panel.child(format!(
-                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d, Esc close)"
+                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r, Esc close)"
                 ));
                 panel = panel.child(format!(
                     "Branch: {}  Changed: {}",
