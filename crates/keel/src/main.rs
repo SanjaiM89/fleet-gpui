@@ -171,6 +171,9 @@ struct KeelRoot {
     lsp_hover: Option<String>,
     lsp_pending_hover: Option<i64>,
     lsp_pending_definition: Option<i64>,
+    lsp_pending_completion: Option<i64>,
+    lsp_completions: Vec<String>,
+    show_lsp_completion: bool,
     show_lsp_hover: bool,
     show_history: bool,
     history_snapshots: Vec<keel_local_history::Snapshot>,
@@ -653,6 +656,63 @@ impl KeelRoot {
         self.status = "Jumped to definition".into();
     }
 
+    fn request_lsp_completion(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for completion".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        let (line, character) = self.cursor_line_col();
+        match lsp.completion(&uri, line, character) {
+            Ok(id) => {
+                self.lsp_pending_completion = Some(id);
+                self.status = "Completion requested".into();
+            }
+            Err(e) => self.status = format!("Completion failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_completion(&mut self) {
+        let Some(id) = self.lsp_pending_completion else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_completion = None;
+        let result = resp
+            .get("result")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let items = if let Some(arr) = result.as_array() {
+            arr.clone()
+        } else if let Some(arr) = result.get("items").and_then(|v| v.as_array()) {
+            arr.clone()
+        } else {
+            Vec::new()
+        };
+        self.lsp_completions = items
+            .iter()
+            .filter_map(|it| {
+                it.get("label")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .take(50)
+            .collect();
+        if self.lsp_completions.is_empty() {
+            self.lsp_completions.push("(no completions)".into());
+        }
+        self.show_lsp_completion = true;
+    }
+
     fn refresh_diff(&mut self) {
         self.diff_lines.clear();
         let Some(path) = self.editor_path.clone() else {
@@ -1073,6 +1133,14 @@ impl KeelRoot {
             self.lsp_hover = None;
             self.lsp_pending_hover = None;
             self.status = "Hover closed".into();
+            cx.notify();
+            return;
+        }
+        if self.show_lsp_completion && key == "escape" {
+            self.show_lsp_completion = false;
+            self.lsp_completions.clear();
+            self.lsp_pending_completion = None;
+            self.status = "Completion closed".into();
             cx.notify();
             return;
         }
@@ -1524,6 +1592,14 @@ impl KeelRoot {
         }
         if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("d") {
             self.request_lsp_definition();
+            cx.notify();
+            return;
+        }
+        if ctrl && key == "space" {
+            self.request_lsp_completion();
+            if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
+                p.visible = true;
+            }
             cx.notify();
             return;
         }
@@ -2403,6 +2479,7 @@ impl KeelRoot {
     fn render_workspace(&mut self, cx: &mut Context<Self>, fg: Rgba) -> impl IntoElement {
         self.poll_lsp_hover();
         self.poll_lsp_definition(cx);
+        self.poll_lsp_completion();
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
@@ -2582,6 +2659,7 @@ impl KeelRoot {
         if bottom_visible
             || self.show_diff
             || self.show_lsp_hover
+            || self.show_lsp_completion
             || self.show_run
             || self.show_terminal
             || self.show_git_panel
@@ -3023,6 +3101,9 @@ fn main() {
                         lsp_hover: None,
                         lsp_pending_hover: None,
                         lsp_pending_definition: None,
+                        lsp_pending_completion: None,
+                        lsp_completions: Vec::new(),
+                        show_lsp_completion: false,
                         show_lsp_hover: false,
                         show_history: false,
                         history_snapshots: Vec::new(),
