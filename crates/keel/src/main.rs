@@ -1257,6 +1257,49 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && (key == "/" || key_char == "/") {
+            let c = self.editor.cursor.min(self.editor.text.len());
+            let line_start = self.editor.text[..c]
+                .rfind('\n')
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let line_end = self.editor.text[c..]
+                .find('\n')
+                .map(|i| c + i)
+                .unwrap_or(self.editor.text.len());
+            let line = self.editor.text[line_start..line_end].to_string();
+            let ext = self
+                .editor_path
+                .as_ref()
+                .and_then(|p| p.extension().and_then(|e| e.to_str()))
+                .unwrap_or("");
+            let comment = match ext {
+                "py" | "sh" | "toml" | "rb" | "yaml" | "yml" => "# ",
+                _ => "// ",
+            };
+            let saved = self.editor.cursor;
+            if line.trim_start().starts_with(comment.trim()) {
+                // uncomment
+                if let Some(pos) = line.find(comment.trim()) {
+                    let remove_len = if line[pos..].starts_with(comment) {
+                        comment.len()
+                    } else {
+                        comment.trim().len()
+                    };
+                    self.editor.selection_anchor = Some(line_start + pos);
+                    self.editor.cursor = line_start + pos + remove_len;
+                    self.editor.insert("");
+                    self.editor.cursor = saved.saturating_sub(remove_len).max(line_start);
+                }
+            } else {
+                self.editor.selection_anchor = None;
+                self.editor.cursor = line_start;
+                self.editor.insert(comment);
+                self.editor.cursor = saved + comment.len();
+            }
+            cx.notify();
+            return;
+        }
         match key {
             "backspace" => self.editor.backspace(),
             "delete" => self.editor.delete(),
