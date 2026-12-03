@@ -161,6 +161,7 @@ struct KeelRoot {
     find_results: Vec<keel_search::SearchHit>,
     find_selected: usize,
     find_case_sensitive: bool,
+    find_regex: bool,
     show_run: bool,
     run_input: String,
     run_manager: keel_run::RunManager,
@@ -266,6 +267,10 @@ impl KeelRoot {
             self.status = "Replace: no matches".into();
             return;
         }
+        if self.find_regex {
+            self.status = "Replace-all unavailable in regex mode".into();
+            return;
+        }
         let mut files: Vec<std::path::PathBuf> =
             self.find_results.iter().map(|h| h.path.clone()).collect();
         files.sort();
@@ -320,8 +325,13 @@ impl KeelRoot {
         if self.find_query.trim().is_empty() {
             return;
         }
-        self.find_results =
-            keel_search::search_in_path(&ws.root, &self.find_query, 200, self.find_case_sensitive);
+        self.find_results = keel_search::search_in_path(
+            &ws.root,
+            &self.find_query,
+            200,
+            self.find_case_sensitive,
+            self.find_regex,
+        );
     }
 
     fn ensure_lsp_for(&mut self, path: &std::path::Path) {
@@ -1016,6 +1026,9 @@ impl KeelRoot {
                 _ => {
                     if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("c") {
                         self.find_case_sensitive = !self.find_case_sensitive;
+                        self.refresh_find();
+                    } else if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("x") {
+                        self.find_regex = !self.find_regex;
                         self.refresh_find();
                     } else if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("r") {
                         self.replace_all_in_path();
@@ -3135,6 +3148,7 @@ fn main() {
                         find_results: Vec::new(),
                         find_selected: 0,
                         find_case_sensitive: false,
+                        find_regex: false,
                         show_run: false,
                         run_input: String::new(),
                         run_manager: keel_run::RunManager::new(),
