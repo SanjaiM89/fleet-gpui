@@ -131,6 +131,13 @@ impl LspClient {
             json!({"textDocument":{"uri":uri},"position":{"line":line,"character":character}}),
         )
     }
+
+    pub fn definition(&self, uri: &str, line: u32, character: u32) -> std::io::Result<i64> {
+        self.request(
+            "textDocument/definition",
+            json!({"textDocument":{"uri":uri},"position":{"line":line,"character":character}}),
+        )
+    }
 }
 
 fn read_loop(

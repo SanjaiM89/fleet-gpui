@@ -170,6 +170,7 @@ struct KeelRoot {
     lsp_version: i32,
     lsp_hover: Option<String>,
     lsp_pending_hover: Option<i64>,
+    lsp_pending_definition: Option<i64>,
     show_lsp_hover: bool,
     show_history: bool,
     history_snapshots: Vec<keel_local_history::Snapshot>,
@@ -555,6 +556,101 @@ impl KeelRoot {
                 Some(text)
             };
         }
+    }
+
+    fn request_lsp_definition(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for definition".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        let (line, character) = self.cursor_line_col();
+        match lsp.definition(&uri, line, character) {
+            Ok(id) => {
+                self.lsp_pending_definition = Some(id);
+                self.status = "Definition requested".into();
+            }
+            Err(e) => self.status = format!("Definition failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_definition(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.lsp_pending_definition else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_definition = None;
+        let result = resp
+            .get("result")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let loc = if result.is_array() {
+            result.as_array().and_then(|a| a.first()).cloned()
+        } else if result.is_object() {
+            Some(result)
+        } else {
+            None
+        };
+        let Some(loc) = loc else {
+            self.status = "No definition".into();
+            return;
+        };
+        let uri = loc
+            .get("uri")
+            .and_then(|v| v.as_str())
+            .or_else(|| loc.pointer("/targetUri").and_then(|v| v.as_str()));
+        let line = loc
+            .pointer("/range/start/line")
+            .and_then(|v| v.as_u64())
+            .or_else(|| {
+                loc.pointer("/targetSelectionRange/start/line")
+                    .and_then(|v| v.as_u64())
+            })
+            .unwrap_or(0) as usize;
+        let col = loc
+            .pointer("/range/start/character")
+            .and_then(|v| v.as_u64())
+            .or_else(|| {
+                loc.pointer("/targetSelectionRange/start/character")
+                    .and_then(|v| v.as_u64())
+            })
+            .unwrap_or(0) as usize;
+        let Some(uri) = uri else {
+            self.status = "No definition location".into();
+            return;
+        };
+        let path = std::path::PathBuf::from(uri.strip_prefix("file://").unwrap_or(uri));
+        self.open_file_in_editor(path, cx);
+        let mut off = 0usize;
+        let mut cur_line = 0usize;
+        let mut cur_col = 0usize;
+        for ch in self.editor.text.chars() {
+            if cur_line == line && cur_col == col {
+                break;
+            }
+            off += ch.len_utf8();
+            if ch == '\n' {
+                cur_line += 1;
+                cur_col = 0;
+            } else {
+                cur_col += 1;
+            }
+            if cur_line > line {
+                break;
+            }
+        }
+        self.editor.cursor = off.min(self.editor.text.len());
+        self.editor.selection_anchor = None;
+        self.status = "Jumped to definition".into();
     }
 
     fn refresh_diff(&mut self) {
@@ -1423,6 +1519,11 @@ impl KeelRoot {
             if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
                 p.visible = true;
             }
+            cx.notify();
+            return;
+        }
+        if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("d") {
+            self.request_lsp_definition();
             cx.notify();
             return;
         }
@@ -2301,6 +2402,7 @@ impl KeelRoot {
     }
     fn render_workspace(&mut self, cx: &mut Context<Self>, fg: Rgba) -> impl IntoElement {
         self.poll_lsp_hover();
+        self.poll_lsp_definition(cx);
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
@@ -2920,6 +3022,7 @@ fn main() {
                         lsp_version: 1,
                         lsp_hover: None,
                         lsp_pending_hover: None,
+                        lsp_pending_definition: None,
                         show_lsp_hover: false,
                         show_history: false,
                         history_snapshots: Vec::new(),
