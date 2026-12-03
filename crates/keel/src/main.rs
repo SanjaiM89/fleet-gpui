@@ -156,6 +156,8 @@ struct KeelRoot {
     diff_lines: Vec<keel_diff::DiffLine>,
     show_find: bool,
     find_query: String,
+    find_replace_query: String,
+    find_focus_replace: bool,
     find_results: Vec<keel_search::SearchHit>,
     find_selected: usize,
     find_case_sensitive: bool,
@@ -250,6 +252,56 @@ impl KeelRoot {
             self.open_file_in_editor(hit.path, cx);
             self.show_find = false;
         }
+    }
+
+    fn replace_all_in_path(&mut self) {
+        if self.find_query.is_empty() || self.find_results.is_empty() {
+            self.status = "Replace: no matches".into();
+            return;
+        }
+        let mut files: Vec<std::path::PathBuf> =
+            self.find_results.iter().map(|h| h.path.clone()).collect();
+        files.sort();
+        files.dedup();
+        let mut changed = 0usize;
+        for path in files {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let new_text = if self.find_case_sensitive {
+                text.replace(&self.find_query, &self.find_replace_query)
+            } else {
+                let ql: Vec<char> = self.find_query.to_lowercase().chars().collect();
+                let tl: Vec<char> = text.to_lowercase().chars().collect();
+                let tc: Vec<char> = text.chars().collect();
+                if ql.is_empty() {
+                    continue;
+                }
+                let mut out = String::new();
+                let mut i = 0usize;
+                while i < tc.len() {
+                    if i + ql.len() <= tl.len() && tl[i..i + ql.len()] == ql[..] {
+                        out.push_str(&self.find_replace_query);
+                        i += ql.len();
+                    } else {
+                        out.push(tc[i]);
+                        i += 1;
+                    }
+                }
+                out
+            };
+            if new_text != text && std::fs::write(&path, &new_text).is_ok() {
+                changed += 1;
+                if self.editor_path.as_ref() == Some(&path) {
+                    self.editor.text = new_text;
+                    self.editor.cursor = self.editor.cursor.min(self.editor.text.len());
+                    self.editor.selection_anchor = None;
+                }
+            }
+        }
+        self.refresh_find();
+        self.refresh_git_status();
+        self.status = format!("Replaced in {changed} files");
     }
     fn refresh_find(&mut self) {
         self.find_results.clear();
@@ -702,7 +754,11 @@ impl KeelRoot {
             match key {
                 "escape" => {
                     self.show_find = false;
+                    self.find_focus_replace = false;
                     self.status = "Find closed".into();
+                }
+                "tab" => {
+                    self.find_focus_replace = !self.find_focus_replace;
                 }
                 "up" => {
                     self.find_selected = self.find_selected.saturating_sub(1);
@@ -714,26 +770,44 @@ impl KeelRoot {
                     }
                 }
                 "enter" => {
-                    self.activate_find(cx);
-                    return;
+                    if self.find_focus_replace {
+                        self.replace_all_in_path();
+                    } else {
+                        self.activate_find(cx);
+                        return;
+                    }
                 }
                 "backspace" => {
-                    self.find_query.pop();
-                    self.refresh_find();
+                    if self.find_focus_replace {
+                        self.find_replace_query.pop();
+                    } else {
+                        self.find_query.pop();
+                        self.refresh_find();
+                    }
                 }
                 _ => {
                     if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("c") {
                         self.find_case_sensitive = !self.find_case_sensitive;
                         self.refresh_find();
+                    } else if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("r") {
+                        self.replace_all_in_path();
                     } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
                         if !c.is_control() {
-                            self.find_query.push(c);
-                            self.refresh_find();
+                            if self.find_focus_replace {
+                                self.find_replace_query.push(c);
+                            } else {
+                                self.find_query.push(c);
+                                self.refresh_find();
+                            }
                         }
                     } else if key == "space" {
-                        self.find_query.push(' ');
-                        self.refresh_find();
+                        if self.find_focus_replace {
+                            self.find_replace_query.push(' ');
+                        } else {
+                            self.find_query.push(' ');
+                            self.refresh_find();
+                        }
                     }
                 }
             }
@@ -1863,9 +1937,20 @@ impl KeelRoot {
             "off"
         };
         panel = panel.child(format!(
-            "Find in Path (Esc close, Enter open, Alt+C case:{case})"
+            "Find in Path (Esc close, Tab switch, Enter open/replace-all, Alt+C case:{case}, Alt+R replace-all)"
         ));
-        panel = panel.child(format!("Query: {}", self.find_query));
+        let fq = if self.find_focus_replace {
+            format!("  Query: {}", self.find_query)
+        } else {
+            format!("> Query: {}", self.find_query)
+        };
+        let rq = if self.find_focus_replace {
+            format!("> Replace: {}", self.find_replace_query)
+        } else {
+            format!("  Replace: {}", self.find_replace_query)
+        };
+        panel = panel.child(fq);
+        panel = panel.child(rq);
         for (i, h) in self.find_results.iter().take(50).enumerate() {
             let prefix = if i == self.find_selected { "> " } else { "  " };
             let p = h
@@ -2716,6 +2801,8 @@ fn main() {
                         diff_lines: Vec::new(),
                         show_find: false,
                         find_query: String::new(),
+                        find_replace_query: String::new(),
+                        find_focus_replace: false,
                         find_results: Vec::new(),
                         find_selected: 0,
                         find_case_sensitive: false,
