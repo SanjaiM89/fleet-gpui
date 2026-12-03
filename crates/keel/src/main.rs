@@ -158,6 +158,7 @@ struct KeelRoot {
     find_query: String,
     find_results: Vec<keel_search::SearchHit>,
     find_selected: usize,
+    find_case_sensitive: bool,
     show_run: bool,
     run_input: String,
     run_manager: keel_run::RunManager,
@@ -259,7 +260,8 @@ impl KeelRoot {
         if self.find_query.trim().is_empty() {
             return;
         }
-        self.find_results = keel_search::search_in_path(&ws.root, &self.find_query, 200);
+        self.find_results =
+            keel_search::search_in_path(&ws.root, &self.find_query, 200, self.find_case_sensitive);
     }
 
     fn ensure_lsp_for(&mut self, path: &std::path::Path) {
@@ -720,7 +722,10 @@ impl KeelRoot {
                     self.refresh_find();
                 }
                 _ => {
-                    if key_char.len() == 1 {
+                    if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("c") {
+                        self.find_case_sensitive = !self.find_case_sensitive;
+                        self.refresh_find();
+                    } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
                         if !c.is_control() {
                             self.find_query.push(c);
@@ -1852,7 +1857,14 @@ impl KeelRoot {
             .flex()
             .flex_col()
             .gap_1();
-        panel = panel.child("Find in Path (Esc close, Enter open, type to search)");
+        let case = if self.find_case_sensitive {
+            "on"
+        } else {
+            "off"
+        };
+        panel = panel.child(format!(
+            "Find in Path (Esc close, Enter open, Alt+C case:{case})"
+        ));
         panel = panel.child(format!("Query: {}", self.find_query));
         for (i, h) in self.find_results.iter().take(50).enumerate() {
             let prefix = if i == self.find_selected { "> " } else { "  " };
@@ -2706,6 +2718,7 @@ fn main() {
                         find_query: String::new(),
                         find_results: Vec::new(),
                         find_selected: 0,
+                        find_case_sensitive: false,
                         show_run: false,
                         run_input: String::new(),
                         run_manager: keel_run::RunManager::new(),

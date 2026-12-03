@@ -8,18 +8,23 @@ pub struct SearchHit {
     pub text: String,
 }
 
-pub fn search_in_path(root: &Path, query: &str, limit: usize) -> Vec<SearchHit> {
+pub fn search_in_path(
+    root: &Path,
+    query: &str,
+    limit: usize,
+    case_sensitive: bool,
+) -> Vec<SearchHit> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let out = Command::new("grep")
-        .arg("-rnI")
+    let mut cmd = Command::new("grep");
+    cmd.arg("-rnI")
         .arg("--exclude-dir=.git")
-        .arg("--exclude-dir=target")
-        .arg("-e")
-        .arg(query)
-        .arg(root)
-        .output();
+        .arg("--exclude-dir=target");
+    if !case_sensitive {
+        cmd.arg("-i");
+    }
+    let out = cmd.arg("-e").arg(query).arg(root).output();
     let Ok(out) = out else {
         return Vec::new();
     };
@@ -57,7 +62,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "hello world\nbye\n").unwrap();
-        let hits = search_in_path(&dir, "hello", 10);
+        let hits = search_in_path(&dir, "hello", 10, false);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line, 1);
         let _ = fs::remove_dir_all(&dir);
