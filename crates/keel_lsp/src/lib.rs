@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -16,6 +17,7 @@ pub struct LspClient {
     stdin: Arc<Mutex<ChildStdin>>,
     next_id: Arc<Mutex<i64>>,
     pub diagnostics: Arc<Mutex<Vec<Diagnostic>>>,
+    pub responses: Arc<Mutex<HashMap<i64, Value>>>,
     _child: Arc<Mutex<Child>>,
 }
 
@@ -36,14 +38,17 @@ impl LspClient {
             .take()
             .ok_or_else(|| std::io::Error::other("no stdout"))?;
         let diagnostics = Arc::new(Mutex::new(Vec::new()));
+        let responses = Arc::new(Mutex::new(HashMap::new()));
         let diag = diagnostics.clone();
+        let resp = responses.clone();
         thread::spawn(move || {
-            read_loop(stdout, diag);
+            read_loop(stdout, diag, resp);
         });
         Ok(Self {
             stdin: Arc::new(Mutex::new(stdin)),
             next_id: Arc::new(Mutex::new(1)),
             diagnostics,
+            responses,
             _child: Arc::new(Mutex::new(child)),
         })
     }
@@ -95,9 +100,44 @@ impl LspClient {
             json!({"textDocument":{"uri":uri},"text":text}),
         )
     }
+
+    pub fn request(&self, method: &str, params: Value) -> std::io::Result<i64> {
+        let id = {
+            let mut n = self.next_id.lock().unwrap();
+            let id = *n;
+            *n += 1;
+            id
+        };
+        let msg = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        let mut stdin = self.stdin.lock().unwrap();
+        Self::send_message(&mut stdin, &msg)?;
+        Ok(id)
+    }
+
+    pub fn take_response(&self, id: i64) -> Option<Value> {
+        self.responses.lock().unwrap().remove(&id)
+    }
+
+    pub fn hover(&self, uri: &str, line: u32, character: u32) -> std::io::Result<i64> {
+        self.request(
+            "textDocument/hover",
+            json!({"textDocument":{"uri":uri},"position":{"line":line,"character":character}}),
+        )
+    }
+
+    pub fn completion(&self, uri: &str, line: u32, character: u32) -> std::io::Result<i64> {
+        self.request(
+            "textDocument/completion",
+            json!({"textDocument":{"uri":uri},"position":{"line":line,"character":character}}),
+        )
+    }
 }
 
-fn read_loop(stdout: std::process::ChildStdout, diagnostics: Arc<Mutex<Vec<Diagnostic>>>) {
+fn read_loop(
+    stdout: std::process::ChildStdout,
+    diagnostics: Arc<Mutex<Vec<Diagnostic>>>,
+    responses: Arc<Mutex<HashMap<i64, Value>>>,
+) {
     let mut reader = BufReader::new(stdout);
     loop {
         let mut header = String::new();
@@ -130,8 +170,16 @@ fn read_loop(stdout: std::process::ChildStdout, diagnostics: Arc<Mutex<Vec<Diagn
         if reader.read_exact(&mut body).is_err() {
             break;
         }
-        if let Ok(v) = serde_json::from_slice::<Value>(&body)
-            && v.get("method").and_then(|m| m.as_str()) == Some("textDocument/publishDiagnostics")
+        let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+            continue;
+        };
+        if let Some(id) = v.get("id").and_then(|i| i.as_i64())
+            && v.get("method").is_none()
+        {
+            responses.lock().unwrap().insert(id, v);
+            continue;
+        }
+        if v.get("method").and_then(|m| m.as_str()) == Some("textDocument/publishDiagnostics")
             && let Some(arr) = v.pointer("/params/diagnostics").and_then(|d| d.as_array())
         {
             let mut out = Vec::new();

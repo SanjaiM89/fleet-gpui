@@ -168,6 +168,9 @@ struct KeelRoot {
     terminal: Option<keel_terminal::TerminalSession>,
     lsp: Option<keel_lsp::LspClient>,
     lsp_version: i32,
+    lsp_hover: Option<String>,
+    lsp_pending_hover: Option<i64>,
+    show_lsp_hover: bool,
     show_history: bool,
     history_snapshots: Vec<keel_local_history::Snapshot>,
     history_selected: usize,
@@ -486,6 +489,74 @@ impl KeelRoot {
             self.history_snapshots = snaps;
         }
     }
+    fn cursor_line_col(&self) -> (u32, u32) {
+        let c = self.editor.cursor.min(self.editor.text.len());
+        let mut line = 0u32;
+        let mut col = 0u32;
+        for (i, ch) in self.editor.text.char_indices() {
+            if i >= c {
+                break;
+            }
+            if ch == '\n' {
+                line += 1;
+                col = 0;
+            } else {
+                col += 1;
+            }
+        }
+        (line, col)
+    }
+
+    fn request_lsp_hover(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for hover".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        let (line, character) = self.cursor_line_col();
+        match lsp.hover(&uri, line, character) {
+            Ok(id) => {
+                self.lsp_pending_hover = Some(id);
+                self.status = "Hover requested".into();
+            }
+            Err(e) => self.status = format!("Hover failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_hover(&mut self) {
+        let Some(id) = self.lsp_pending_hover else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        if let Some(resp) = lsp.take_response(id) {
+            self.lsp_pending_hover = None;
+            let text = resp
+                .pointer("/result/contents/value")
+                .and_then(|v| v.as_str())
+                .or_else(|| resp.pointer("/result/contents").and_then(|v| v.as_str()))
+                .or_else(|| {
+                    resp.pointer("/result/contents").and_then(|v| {
+                        v.get("kind")
+                            .and_then(|_| v.get("value"))
+                            .and_then(|x| x.as_str())
+                    })
+                })
+                .unwrap_or("")
+                .to_string();
+            self.lsp_hover = if text.is_empty() {
+                Some("(no hover)".into())
+            } else {
+                Some(text)
+            };
+        }
+    }
+
     fn refresh_diff(&mut self) {
         self.diff_lines.clear();
         let Some(path) = self.editor_path.clone() else {
@@ -898,6 +969,14 @@ impl KeelRoot {
                 }
                 _ => {}
             }
+            cx.notify();
+            return;
+        }
+        if self.show_lsp_hover && key == "escape" {
+            self.show_lsp_hover = false;
+            self.lsp_hover = None;
+            self.lsp_pending_hover = None;
+            self.status = "Hover closed".into();
             cx.notify();
             return;
         }
@@ -1335,6 +1414,15 @@ impl KeelRoot {
         }
         if ctrl && shift && key.eq_ignore_ascii_case("d") {
             self.editor.duplicate_line();
+            cx.notify();
+            return;
+        }
+        if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("h") {
+            self.request_lsp_hover();
+            self.show_lsp_hover = true;
+            if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
+                p.visible = true;
+            }
             cx.notify();
             return;
         }
@@ -2212,6 +2300,7 @@ impl KeelRoot {
         cx.notify();
     }
     fn render_workspace(&mut self, cx: &mut Context<Self>, fg: Rgba) -> impl IntoElement {
+        self.poll_lsp_hover();
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
@@ -2390,6 +2479,7 @@ impl KeelRoot {
 
         if bottom_visible
             || self.show_diff
+            || self.show_lsp_hover
             || self.show_run
             || self.show_terminal
             || self.show_git_panel
@@ -2828,6 +2918,9 @@ fn main() {
                         terminal: None,
                         lsp: None,
                         lsp_version: 1,
+                        lsp_hover: None,
+                        lsp_pending_hover: None,
+                        show_lsp_hover: false,
                         show_history: false,
                         history_snapshots: Vec::new(),
                         history_selected: 0,
