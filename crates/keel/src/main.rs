@@ -1353,7 +1353,35 @@ impl KeelRoot {
                 }
             }
             "space" => self.editor.insert(" "),
-            "tab" => self.editor.insert("  "),
+            "tab" => {
+                let c = self.editor.cursor.min(self.editor.text.len());
+                let line_start = self.editor.text[..c]
+                    .rfind('\n')
+                    .map(|i| i + 1)
+                    .unwrap_or(0);
+                let saved = self.editor.cursor;
+                if shift {
+                    let line = &self.editor.text[line_start..];
+                    let remove = if line.starts_with("  ") {
+                        2
+                    } else if line.starts_with(' ') {
+                        1
+                    } else {
+                        0
+                    };
+                    if remove > 0 {
+                        self.editor.selection_anchor = Some(line_start);
+                        self.editor.cursor = line_start + remove;
+                        self.editor.insert("");
+                        self.editor.cursor = saved.saturating_sub(remove).max(line_start);
+                    }
+                } else {
+                    self.editor.selection_anchor = None;
+                    self.editor.cursor = line_start;
+                    self.editor.insert("  ");
+                    self.editor.cursor = saved + 2;
+                }
+            }
             _ => {
                 if !ctrl && !alt && key_char.len() == 1 {
                     let c = key_char.chars().next().unwrap();
