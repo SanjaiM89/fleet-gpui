@@ -74,6 +74,12 @@ impl TerminalSession {
     pub fn snapshot(&self) -> String {
         self.output.lock().unwrap().clone()
     }
+
+    pub fn clear(&self) {
+        if let Ok(mut o) = self.output.lock() {
+            o.clear();
+        }
+    }
 }
 
 #[cfg(test)]

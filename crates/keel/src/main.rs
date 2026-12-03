@@ -929,7 +929,12 @@ impl KeelRoot {
                     }
                 }
                 _ => {
-                    if event.keystroke.modifiers.control && key.len() == 1 {
+                    if event.keystroke.modifiers.control && key.eq_ignore_ascii_case("l") {
+                        if let Some(t) = &self.terminal {
+                            t.clear();
+                            t.write_input(&[0x0c]);
+                        }
+                    } else if event.keystroke.modifiers.control && key.len() == 1 {
                         let b = key.as_bytes()[0];
                         if b.is_ascii_lowercase()
                             && let Some(t) = &self.terminal
