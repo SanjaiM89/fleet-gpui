@@ -147,6 +147,22 @@ pub fn log_head(dir: &Path, limit: usize) -> Vec<String> {
     }
 }
 
+pub fn branches(dir: &Path) -> Vec<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["branch", "--format=%(refname:short)"])
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +248,22 @@ mod tests {
         let log = log_head(&dir, 10);
         assert!(!log.is_empty());
         assert!(log[0].contains("init"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn branches_returns_current() {
+        let dir = std::env::temp_dir().join(format!("keel-git-br-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "init"]);
+        let bs = branches(&dir);
+        assert!(!bs.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 }
