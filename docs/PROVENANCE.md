@@ -65,3 +65,10 @@ All crates, binaries, and packages inside this work repo will use the `keel`/`ke
 ## AppImage
 
 - AppImage built locally on 2026-12-02 via `scripts/package-appimage.sh` with `appimagetool` (continuous, APPIMAGE_EXTRACT_AND_RUN=1). Artifact: `dist/keel-0.1.0-x86_64.AppImage`, sha256 `5ddda9dea9d8a97c8b6c72a14c1b4a95850ea60ab0e52502e9d72f89df105a7d`. Artifact is local (gitignored in dist/); rebuild with the script to reproduce.
+- Clean-env/CI AppImage validation and release-grade provenance remain open for §1.3 closure.
+
+## 2026-12-03 notes
+
+- Added `README.md` with build/test/packaging instructions.
+- `keel_theme` reference round-trip/snapshot tests skip gracefully when `FLEET_REF` is unavailable, allowing CI runs without the local reference checkout.
+- LSP/git/search/editor foundations received incremental improvements; see `docs/LEDGER.md` for current honest status.

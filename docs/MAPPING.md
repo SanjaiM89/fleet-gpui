@@ -1,28 +1,30 @@
 # Mapping
 
-Source citations live only in this file (and PROVENANCE), never in code comments (L5).
+> Status: partial, evolving. This file maps reference-observed areas to Keel crates/modules and specs. Citations are to reference paths for traceability; no decompiled source is copied into implementation files.
 
-| Fleet concept / source path | Keel crate/module | Spec | Status | Notes |
+| Area | Reference (read-only) | Keel implementation | Spec | Status |
 |---|---|---|---|---|
-| `fleet.themes/fleet/themes/*.json`, `fleet.frontend/fleet/frontend/theme/` | `crates/keel_theme` | `docs/specs/theme_loader.md` | DONE | P1.1 theme JSON loader; round-trip for dark/dark_purple/light |
-| `fleet.themes/.../ThemeLoaderKt.java`, `ColorSerializerKt.java` | `crates/keel_theme` | `docs/specs/theme_palette.md` | DONE | P1.2 palette resolution; snapshots in crates/keel_theme/snapshots |
-| `fleet.themes/.../DynamicThemesKt.java`, `AccentColor.java` | `crates/keel_theme/src/accent.rs` | `docs/specs/theme_accent.md` | DONE | P1.3 accent palettes/helpers |
-| `fleet.frontend/fleet/frontend/theme/ThemesKt.java` | `crates/keel_theme/src/theme_global.rs`, `crates/keel/src/main.rs` | `docs/specs/theme_provider.md` | DONE | P1.4 GPUI global theme provider, live switch |
-| `fleet.frontend/fleet/frontend/theme/` | `crates/keel/src/main.rs` | `docs/specs/theme_editor.md` | DONE | P1.5 theme editor foundation (live edit+save) |
-| `fleet.frontend/fleet/frontend/actions/*`, `*ActionId*.java`, keymap JSONs | `crates/keel_actions` | `docs/specs/actions.md` | DONE | P2.1 action registry; 342 IDs in data/action_ids.txt |
-| `fleet.plugins.keymap.frontend/fleet/keymap/*.json`, `fleet.frontend/fleet/frontend/keymap/` | `crates/keel_keymap` | `docs/specs/keymap_engine.md` | DONE | P2.2 keymap parser+resolve |
-| `fleet.frontend.resources/frontend/fonts`, `.../icons` | `crates/keel/src/main.rs`, `assets/imported/*` | `docs/specs/assets_fonts_icons.md` | DONE | P2.3 fonts+icons import and render |
-| `fleet.frontend/fleet/frontend/settings/*`, `fleet.plugins.settings.frontend/*` | `crates/keel_settings`, `crates/keel/src/main.rs` | `docs/specs/settings.md` | DONE | P2.4 settings store + basic UI |\n| `fleet.frontend/fleet/frontend/workspace/RecentWorkspace*.java` | `crates/keel_workspace` | `docs/specs/workspace_model.md` | DONE | P3.1 workspace model single-folder + recents |\n| `fleet.frontend/fleet/frontend/util/WelcomeScreenUtilKt.java`, `fleet.frontend/fleet/frontend/workspace/*` | `crates/keel/src/main.rs`, `crates/keel_workspace` | `docs/specs/app_shell.md` | DONE | P3.2 welcome/app shell, recents, open path |\n| `fleet.frontend/fleet/frontend/layout/*` | `crates/keel_layout`, `crates/keel/src/main.rs` | `docs/specs/windows_layout.md` | DONE | P3.3 layout model + basic panel/tab UI |\n| `fleet.plugins.filetree.frontend/*` | `crates/keel_filetree`, `crates/keel/src/main.rs` | `docs/specs/file_tree.md` | DONE | P3.4 file tree basic |\n| `fleet.frontend/fleet/frontend/editor/*`, `fleet.frontend.ui/.../editor/*` | `crates/keel_editor`, `crates/keel/src/main.rs` | `docs/specs/editor.md` | DONE | P3.5 editor foundation |\n| `fleet.frontend/fleet/frontend/navigation/*`, actions | `crates/keel/src/main.rs`, `crates/keel_actions` | `docs/specs/goto_find.md` | DONE | P3.6 goto file/action basic |\n| `fleet.themes/*` (token colors), language/grammar refs | `crates/keel_editor/src/highlight.rs`, `crates/keel/src/main.rs` | `docs/specs/syntax_highlighting.md` | DONE | P3.7 syntax highlighting foundation (syntect) |\n| `fleet.frontend/fleet/frontend/*notification*` | `crates/keel_notifications`, `crates/keel/src/main.rs` | `docs/specs/notifications.md` | DONE | P4.1 notifications foundation |\n| `fleet.plugins.imageViewer.frontend/*` | `crates/keel/src/main.rs` | `docs/specs/image_viewer.md` | DONE | P4.2 image viewer basic |\n| `fleet.plugins.markdown.frontend/*` | `crates/keel_markdown`, `crates/keel/src/main.rs` | `docs/specs/markdown_preview.md` | DONE | P4.3 markdown preview basic |
-| `fleet.plugins.git.frontend/*`, `fleet.plugins.vcs/*` | `crates/keel_git`, `crates/keel/src/main.rs` | `docs/specs/git.md` | DONE | P4.4 git foundation |
-| `fleet.plugins.diff.frontend/*` | `crates/keel_diff`, `crates/keel/src/main.rs` | `docs/specs/diff_viewer.md` | DONE | P4.5 diff viewer foundation |
-| `fleet.plugins.localHistory.frontend/*` | `crates/keel_local_history`, `crates/keel/src/main.rs` | `docs/specs/local_history.md` | DONE | P4.6 local history foundation |
-| `fleet.frontend/fleet/frontend/navigation/*`, search refs | `crates/keel_search`, `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.7 find-in-path foundation |
-| `fleet.plugins.run.*` | `crates/keel_run`, `crates/keel/src/main.rs` | `docs/specs/run_configurations.md` | DONE | P4.8 run configurations foundation |
-| `code-features-terminal-jvm/*`, terminal UI refs | `crates/keel_terminal`, `crates/keel/src/main.rs` | `docs/specs/terminal.md` | DONE | P4.9 terminal foundation |
-| `fleet.lsp/*`, `fleet.plugins.lsp/*` | `crates/keel_lsp` | `docs/specs/lsp_client.md` | DONE | P4.10 LSP client foundation |
-| packaging/AppImage | `scripts/package-appimage.sh`, `packaging/linux/*` | n/a | DONE | P9.4 AppImage scaffold (tool missing) |
-| `fleet.frontend/fleet/frontend/editor/*` find/search | `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.11 in-buffer find foundation |
-| `fleet.plugins.filetree.frontend/*` ops | `crates/keel_filetree`, `crates/keel/src/main.rs` | `docs/specs/file_tree.md` | DONE | P4.12 file tree create/rename/delete foundation |
-| `fleet.frontend/fleet/frontend/editor/*` replace | `crates/keel/src/main.rs` | `docs/specs/goto_find.md` | DONE | P4.13 in-buffer replace foundation |
-| `fleet.frontend/fleet/frontend/layout/*` persistence | `crates/keel_layout`, `crates/keel/src/main.rs` | `docs/specs/windows_layout.md` | DONE | P4.14 layout persistence foundation |
-| `fleet.plugins.git.frontend/*` commit panel | `crates/keel_git`, `crates/keel/src/main.rs` | `docs/specs/git.md` | DONE | P4.15 git commit panel foundation |
+| Theme system | `FLEET_REF/reconstructed/src/fleet.themes/*` | `crates/keel_theme`, `crates/keel/src/main.rs` | `docs/specs/theme_*.md` | foundation |
+| Actions/keymaps | `FLEET_REF/reconstructed/src/fleet.frontend.actions/*`, keymap JSONs | `crates/keel_actions`, `crates/keel_keymap` | `docs/specs/actions.md`, `keymaps_actions.md` | foundation |
+| Fonts/icons | `FLEET_REF/frontend/*/assets/*` (provenance recorded) | `assets/imported/*`, app loading in `crates/keel` | `docs/specs/assets_fonts_icons.md` | foundation |
+| Settings | `FLEET_REF/reconstructed/src/fleet.settings/*` | `crates/keel_settings`, settings panel in `crates/keel` | `docs/specs/settings.md` | foundation |
+| Workspace/welcome | `FLEET_REF/reconstructed/src/fleet.frontend.workspace/*` | `crates/keel_workspace`, welcome flow in `crates/keel` | `docs/specs/workspace_model.md` | foundation |
+| Layout | `FLEET_REF/reconstructed/src/fleet.frontend.layout/*` | `crates/keel_layout`, app layout in `crates/keel` | `docs/specs/windows_layout.md` | foundation |
+| File tree | `FLEET_REF/reconstructed/src/fleet.frontend.filetree/*` | `crates/keel_filetree`, app tree panel | `docs/specs/file_tree.md` | foundation |
+| Editor | `FLEET_REF/reconstructed/src/fleet.frontend.editor/*` | `crates/keel_editor`, editor render/input in `crates/keel` | `docs/specs/editor.md` | foundation |
+| Go to / find | `FLEET_REF/reconstructed/src/fleet.frontend.goto/*` | goto/find panels in `crates/keel`, `crates/keel_search` | `docs/specs/goto_find.md` | foundation |
+| Syntax | `FLEET_REF/reconstructed/src/fleet.frontend.syntax/*` | syntect highlighting in `crates/keel` | `docs/specs/syntax_highlighting.md` | foundation |
+| Notifications | `FLEET_REF/reconstructed/src/fleet.frontend.notification/*` | `crates/keel_notifications` | `docs/specs/notifications.md` | foundation |
+| Image viewer | `FLEET_REF/reconstructed/src/fleet.frontend.image/*` | image open/render in `crates/keel` | `docs/specs/image_viewer.md` | foundation |
+| Markdown preview | `FLEET_REF/reconstructed/src/fleet.frontend.markdown/*` | `crates/keel_markdown` | `docs/specs/markdown_preview.md` | foundation |
+| Git | `FLEET_REF/reconstructed/src/fleet.frontend.git/*` | `crates/keel_git`, git panel in `crates/keel` | `docs/specs/git.md` | foundation |
+| Diff viewer | `FLEET_REF/reconstructed/src/fleet.frontend.diff/*` | `crates/keel_diff`, diff panel in `crates/keel` | `docs/specs/diff_viewer.md` | foundation |
+| Local history | `FLEET_REF/reconstructed/src/fleet.frontend.local.history/*` | `crates/keel_local_history`, history panel | `docs/specs/local_history.md` | foundation |
+| Run | `FLEET_REF/reconstructed/src/fleet.run/*` | `crates/keel_run`, run panel | `docs/specs/run_configurations.md` | foundation |
+| Terminal | `FLEET_REF/reconstructed/src/fleet.terminal/*` | `crates/keel_terminal`, terminal panel | `docs/specs/terminal.md` | foundation |
+| LSP | `FLEET_REF/reconstructed/src/fleet.lsp/*` | `crates/keel_lsp`, diagnostics/hover/definition/completion wiring | `docs/specs/lsp_client.md` | foundation |
+| AppImage packaging | Linux packaging convention | `scripts/package-appimage.sh`, `packaging/linux/*` | `docs/specs/*` / P9.4 | foundation |
+
+## Notes
+- "foundation" means implemented enough to compile/test/demo in limited scope, not full Fleet parity.
+- Every card requires evidence in `docs/LEDGER.md`; this mapping does not replace per-card DoD verification.

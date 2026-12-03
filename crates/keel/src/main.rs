@@ -174,6 +174,7 @@ struct KeelRoot {
     lsp_pending_definition: Option<i64>,
     lsp_pending_completion: Option<i64>,
     lsp_completions: Vec<String>,
+    lsp_completion_selected: usize,
     show_lsp_completion: bool,
     show_lsp_hover: bool,
     show_history: bool,
@@ -721,6 +722,7 @@ impl KeelRoot {
         if self.lsp_completions.is_empty() {
             self.lsp_completions.push("(no completions)".into());
         }
+        self.lsp_completion_selected = 0;
         self.show_lsp_completion = true;
     }
 
@@ -1150,11 +1152,40 @@ impl KeelRoot {
             cx.notify();
             return;
         }
-        if self.show_lsp_completion && key == "escape" {
-            self.show_lsp_completion = false;
-            self.lsp_completions.clear();
-            self.lsp_pending_completion = None;
-            self.status = "Completion closed".into();
+        if self.show_lsp_completion {
+            match key {
+                "escape" => {
+                    self.show_lsp_completion = false;
+                    self.lsp_completions.clear();
+                    self.lsp_pending_completion = None;
+                    self.status = "Completion closed".into();
+                }
+                "up" => {
+                    self.lsp_completion_selected = self.lsp_completion_selected.saturating_sub(1);
+                }
+                "down" => {
+                    if !self.lsp_completions.is_empty() {
+                        self.lsp_completion_selected =
+                            (self.lsp_completion_selected + 1).min(self.lsp_completions.len() - 1);
+                    }
+                }
+                "enter" => {
+                    if let Some(item) = self
+                        .lsp_completions
+                        .get(self.lsp_completion_selected)
+                        .cloned()
+                    {
+                        if item != "(no completions)" {
+                            self.editor.insert(&item);
+                        }
+                        self.show_lsp_completion = false;
+                        self.lsp_completions.clear();
+                        self.lsp_completion_selected = 0;
+                        self.status = "Completion applied".into();
+                    }
+                }
+                _ => {}
+            }
             cx.notify();
             return;
         }
@@ -3182,6 +3213,7 @@ fn main() {
                         lsp_pending_definition: None,
                         lsp_pending_completion: None,
                         lsp_completions: Vec::new(),
+                        lsp_completion_selected: 0,
                         show_lsp_completion: false,
                         show_lsp_hover: false,
                         show_history: false,
