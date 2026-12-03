@@ -1234,6 +1234,16 @@ impl KeelRoot {
             self.save_active_file(cx);
             return;
         }
+        if ctrl && shift && key.eq_ignore_ascii_case("k") {
+            self.editor.delete_line();
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("d") {
+            self.editor.duplicate_line();
+            cx.notify();
+            return;
+        }
         if ctrl && key.eq_ignore_ascii_case("z") {
             self.editor.undo();
             cx.notify();
@@ -1615,6 +1625,8 @@ impl KeelRoot {
                     "keel:new-folder",
                     "keel:delete-selected",
                     "keel:rename-selected",
+                    "keel:delete-line",
+                    "keel:duplicate-line",
                 ] {
                     if q.is_empty() || cmd.contains(&q) {
                         results.push(cmd.to_string());
@@ -1695,6 +1707,12 @@ impl KeelRoot {
                             .to_string();
                         self.file_op = Some((FileOpKind::Rename, name));
                         self.status = "Rename: edit name, Enter apply, Esc cancel".into();
+                    }
+                    "keel:delete-line" => {
+                        self.editor.delete_line();
+                    }
+                    "keel:duplicate-line" => {
+                        self.editor.duplicate_line();
                     }
                     "keel:delete-selected" => {
                         if let Some(path) = self.selected_file.clone().or(self.editor_path.clone())

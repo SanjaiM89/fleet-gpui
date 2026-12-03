@@ -105,6 +105,41 @@ impl EditorBuffer {
             self.text.replace_range(self.cursor..next, "");
         }
     }
+
+    pub fn delete_line(&mut self) {
+        self.push_undo();
+        let c = self.cursor.min(self.text.len());
+        let line_start = self.text[..c].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let line_end = self.text[c..]
+            .find('\n')
+            .map(|i| c + i + 1)
+            .unwrap_or(self.text.len());
+        if line_start == 0 && line_end == self.text.len() {
+            self.text.clear();
+            self.cursor = 0;
+        } else if line_start == 0 {
+            self.text.replace_range(0..line_end, "");
+            self.cursor = 0;
+        } else {
+            self.text.replace_range(line_start - 1..line_end, "");
+            self.cursor = (line_start - 1).min(self.text.len());
+        }
+        self.selection_anchor = None;
+    }
+
+    pub fn duplicate_line(&mut self) {
+        self.push_undo();
+        let c = self.cursor.min(self.text.len());
+        let line_start = self.text[..c].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let line_end = self.text[c..]
+            .find('\n')
+            .map(|i| c + i)
+            .unwrap_or(self.text.len());
+        let line = self.text[line_start..line_end].to_string();
+        self.text.insert_str(line_end, &format!("\n{line}"));
+        self.cursor = line_end + 1 + (c - line_start);
+        self.selection_anchor = None;
+    }
 }
 
 pub fn prev_boundary(s: &str, i: usize) -> usize {
