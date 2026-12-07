@@ -2198,7 +2198,7 @@ impl KeelRoot {
                     self.editor.selection_anchor = Some(left);
                     self.editor.insert("");
                 } else {
-                    self.editor.backspace();
+                    self.editor.backspace_pair();
                 }
             }
             "delete" => {
@@ -2210,7 +2210,7 @@ impl KeelRoot {
                     self.editor.delete();
                 }
             }
-            "enter" => self.editor.insert("\n"),
+            "enter" => self.editor.newline_auto_indent(),
             "left" => {
                 if shift && self.editor.selection_anchor.is_none() {
                     self.editor.selection_anchor = Some(self.editor.cursor);
@@ -2350,7 +2350,7 @@ impl KeelRoot {
                 if !ctrl && !alt && key_char.len() == 1 {
                     let c = key_char.chars().next().unwrap();
                     if !c.is_control() {
-                        self.editor.insert(key_char);
+                        self.editor.type_char(c);
                     }
                 } else {
                     return;

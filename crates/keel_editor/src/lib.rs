@@ -106,6 +106,110 @@ impl EditorBuffer {
         }
     }
 
+    /// Typing assist: auto-close brackets/quotes, skip over closers, wrap selections.
+    pub fn type_char(&mut self, c: char) {
+        const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+        let closers = [')', ']', '}', '"', '\''];
+        let is_quote = c == '"' || c == '\'';
+        // Wrap selection in pair/quote
+        if let Some(r) = self.selection_range() {
+            let close = if is_quote {
+                Some(c)
+            } else {
+                PAIRS.iter().find(|(o, _)| *o == c).map(|(_, cl)| *cl)
+            };
+            if let Some(close) = close {
+                let inner = self.text[r.clone()].to_string();
+                self.push_undo();
+                self.text
+                    .replace_range(r.clone(), &format!("{c}{inner}{close}"));
+                self.cursor = r.start + c.len_utf8() + inner.len();
+                self.selection_anchor = None;
+                return;
+            }
+        }
+        // Skip over an identical closer directly after the cursor
+        if self.selection_range().is_none()
+            && closers.contains(&c)
+            && self.text[self.cursor..].starts_with(c)
+        {
+            self.cursor += c.len_utf8();
+            return;
+        }
+        // Auto-close when the next char is whitespace/closer/end
+        let next = self.text[self.cursor..].chars().next();
+        let can_close = next
+            .map(|n| n.is_whitespace() || ")]}".contains(n))
+            .unwrap_or(true);
+        let close = if is_quote {
+            Some(c)
+        } else {
+            PAIRS.iter().find(|(o, _)| *o == c).map(|(_, cl)| *cl)
+        };
+        if can_close && let Some(close) = close {
+            self.push_undo();
+            self.text.insert(self.cursor, c);
+            self.cursor += c.len_utf8();
+            self.text.insert(self.cursor, close);
+            return;
+        }
+        let mut buf = [0u8; 4];
+        let str_c = c.encode_utf8(&mut buf).to_string();
+        self.insert(&str_c);
+    }
+
+    /// Enter with auto-indent, keeping the current line's leading whitespace and
+    /// adding a level between brackets.
+    pub fn newline_auto_indent(&mut self) {
+        let c = self.cursor.min(self.text.len());
+        let line_start = self.text[..c].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let indent: String = self.text[line_start..c]
+            .chars()
+            .take_while(|ch| *ch == ' ' || *ch == '\t')
+            .collect();
+        let prev = self.text[..c].chars().next_back();
+        let next = self.text[c..].chars().next();
+        let between =
+            matches!(prev, Some('{' | '(' | '[')) && matches!(next, Some('}' | ')' | ']'));
+        self.push_undo();
+        if between {
+            self.text.insert_str(c, &format!("\n{indent}  "));
+            self.cursor = c + 1 + indent.len() + 2;
+            let pos = self.cursor;
+            self.text.insert_str(pos, &format!("\n{indent}"));
+        } else {
+            self.text.insert_str(c, &format!("\n{indent}"));
+            self.cursor = c + 1 + indent.len();
+        }
+        self.selection_anchor = None;
+    }
+
+    /// Backspace that removes both halves of an empty pair.
+    pub fn backspace_pair(&mut self) {
+        if self.selection_range().is_some() {
+            self.backspace();
+            return;
+        }
+        let prev = self.text[..self.cursor].chars().next_back();
+        let next = self.text[self.cursor..].chars().next();
+        if let (Some(a), Some(b)) = (prev, next) {
+            let pair = matches!(
+                (a, b),
+                ('(', ')') | ('[', ']') | ('{', '}') | ('"', '"') | ('\'', '\'')
+            );
+            if pair {
+                self.push_undo();
+                let start = self.cursor - a.len_utf8();
+                self.text
+                    .replace_range(start..self.cursor + b.len_utf8(), "");
+                self.cursor = start;
+                self.selection_anchor = None;
+                return;
+            }
+        }
+        self.backspace();
+    }
+
     pub fn delete_line(&mut self) {
         self.push_undo();
         let c = self.cursor.min(self.text.len());
@@ -340,6 +444,32 @@ mod tests {
         assert_eq!(offset_at(t, 1, 1), 4);
         assert_eq!(offset_at(t, 2, 2), t.len());
         assert_eq!(offset_at(t, 9, 9), t.len());
+    }
+
+    #[test]
+    fn typing_assists() {
+        use super::EditorBuffer;
+        let mut b = EditorBuffer::new(String::new());
+        b.type_char('(');
+        assert_eq!(b.text, "()");
+        assert_eq!(b.cursor, 1);
+        b.type_char(')');
+        assert_eq!(b.text, "()");
+        assert_eq!(b.cursor, 2);
+        let mut b = EditorBuffer::new("a".to_string());
+        b.selection_anchor = Some(0);
+        b.cursor = 1;
+        b.type_char('"');
+        assert_eq!(b.text, "\"a\"");
+        let mut b = EditorBuffer::new(String::new());
+        b.type_char('{');
+        b.newline_auto_indent();
+        assert_eq!(b.text, "{\n  \n}");
+        assert_eq!(b.cursor, 4);
+        let mut b = EditorBuffer::new("()".to_string());
+        b.cursor = 1;
+        b.backspace_pair();
+        assert_eq!(b.text, "");
     }
 
     #[test]
