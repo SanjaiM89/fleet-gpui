@@ -365,6 +365,63 @@ impl KeelRoot {
         }
     }
 
+    fn replace_find_hit(&mut self) {
+        let Some(hit) = self.find_results.get(self.find_selected).cloned() else {
+            return;
+        };
+        if self.find_regex {
+            self.status = "Per-hit replace unavailable in regex mode".into();
+            return;
+        }
+        let Ok(text) = std::fs::read_to_string(&hit.path) else {
+            self.status = "Replace hit: read failed".into();
+            return;
+        };
+        let li = hit.line.saturating_sub(1);
+        let mut changed = false;
+        let new_text = text
+            .split('\n')
+            .enumerate()
+            .map(|(i, line)| {
+                if i != li || changed {
+                    return line.to_string();
+                }
+                let out = if self.find_case_sensitive {
+                    line.replacen(&self.find_query, &self.find_replace_query, 1)
+                } else {
+                    match line.to_lowercase().find(&self.find_query.to_lowercase()) {
+                        Some(pos) => {
+                            let mut o = line.to_string();
+                            o.replace_range(
+                                pos..pos + self.find_query.len(),
+                                &self.find_replace_query,
+                            );
+                            o
+                        }
+                        None => line.to_string(),
+                    }
+                };
+                if out != line {
+                    changed = true;
+                }
+                out
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if changed && std::fs::write(&hit.path, &new_text).is_ok() {
+            if self.editor_path.as_ref() == Some(&hit.path) {
+                self.editor.text = new_text;
+                self.editor.cursor = self.editor.cursor.min(self.editor.text.len());
+                self.editor.selection_anchor = None;
+            }
+            self.status = format!("Replaced 1 hit in {}", hit.path.display());
+            self.refresh_find();
+            self.refresh_git_status();
+        } else {
+            self.status = "Replace hit: no change".into();
+        }
+    }
+
     fn replace_all_in_path(&mut self) {
         if self.find_query.is_empty() || self.find_results.is_empty() {
             self.status = "Replace: no matches".into();
@@ -1578,14 +1635,20 @@ impl KeelRoot {
                             (self.find_selected + 1).min(self.find_results.len() - 1);
                     }
                 }
-                "enter" => match self.find_focus {
-                    1 => self.replace_all_in_path(),
-                    2 => self.refresh_find(),
-                    _ => {
-                        self.activate_find(cx);
-                        return;
+                "enter" => {
+                    if event.keystroke.modifiers.control {
+                        self.replace_find_hit();
+                    } else {
+                        match self.find_focus {
+                            1 => self.replace_all_in_path(),
+                            2 => self.refresh_find(),
+                            _ => {
+                                self.activate_find(cx);
+                                return;
+                            }
+                        }
                     }
-                },
+                }
                 "backspace" => match self.find_focus {
                     1 => {
                         self.find_replace_query.pop();
@@ -3238,7 +3301,7 @@ impl KeelRoot {
         };
         let regex = if self.find_regex { "on" } else { "off" };
         panel = panel.child(format!(
-            "Find in Path (Esc close, Tab switch, Enter open/replace/apply filter, Alt+C case:{case}, Alt+X regex:{regex}, Alt+R replace-all)"
+            "Find in Path (Esc close, Tab switch, Enter open/replace/filter, Ctrl+Enter replace hit, Alt+C case:{case}, Alt+X regex:{regex}, Alt+R replace-all)"
         ));
         let marker = |i: usize| if self.find_focus == i { ">" } else { " " };
         panel = panel.child(format!("{} Query: {}", marker(0), self.find_query));
