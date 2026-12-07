@@ -194,6 +194,13 @@ impl LspClient {
         )
     }
 
+    pub fn document_symbols(&self, uri: &str) -> std::io::Result<i64> {
+        self.request(
+            "textDocument/documentSymbol",
+            json!({"textDocument":{"uri":uri}}),
+        )
+    }
+
     pub fn code_actions(
         &self,
         uri: &str,

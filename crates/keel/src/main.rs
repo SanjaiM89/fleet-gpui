@@ -208,6 +208,8 @@ struct KeelRoot {
     show_rename: bool,
     rename_input: String,
     lsp_pending_code_actions: Option<i64>,
+    lsp_pending_symbols: Option<i64>,
+    lsp_symbols: Vec<(String, usize, usize)>,
     lsp_code_actions: Vec<(String, Option<serde_json::Value>)>,
     lsp_code_action_selected: usize,
     show_lsp_code_actions: bool,
@@ -241,6 +243,7 @@ struct KeelRoot {
 enum GotoMode {
     File,
     Action,
+    Symbol,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1334,6 +1337,74 @@ impl KeelRoot {
         }
         self.lsp_code_action_selected = 0;
         self.show_lsp_code_actions = true;
+    }
+
+    fn request_lsp_symbols(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for symbols".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        match lsp.document_symbols(&uri) {
+            Ok(id) => self.lsp_pending_symbols = Some(id),
+            Err(e) => self.status = format!("Symbols failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_symbols(&mut self) {
+        let Some(id) = self.lsp_pending_symbols else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_symbols = None;
+        let arr = resp
+            .get("result")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        fn walk(v: &serde_json::Value, out: &mut Vec<(String, usize, usize)>) {
+            if let Some(arr) = v.as_array() {
+                for item in arr {
+                    walk(item, out);
+                }
+                return;
+            }
+            let name = v.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let range = v
+                .get("selectionRange")
+                .or_else(|| v.pointer("/location/range"));
+            let line = range
+                .and_then(|r| r.pointer("/start/line"))
+                .and_then(|l| l.as_u64())
+                .unwrap_or(0) as usize;
+            let ch = range
+                .and_then(|r| r.pointer("/start/character"))
+                .and_then(|l| l.as_u64())
+                .unwrap_or(0) as usize;
+            if !name.is_empty() {
+                out.push((name.to_string(), line, ch));
+            }
+            if let Some(children) = v.get("children") {
+                walk(children, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&serde_json::Value::Array(arr), &mut out);
+        out.sort_by_key(|(_, l, _)| *l);
+        self.lsp_symbols = out;
+        if self.show_goto && matches!(self.goto_mode, GotoMode::Symbol) {
+            self.refresh_goto_results();
+            self.status = format!("Symbols: {}", self.lsp_symbols.len());
+        }
     }
 
     fn open_git_diff(&mut self, path: &str, staged: bool) {
@@ -2780,6 +2851,11 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && shift && key.eq_ignore_ascii_case("o") {
+            self.request_lsp_symbols();
+            self.open_goto(GotoMode::Symbol, cx);
+            return;
+        }
         if ctrl && key.eq_ignore_ascii_case("p") {
             if event.keystroke.modifiers.shift {
                 self.open_goto(GotoMode::Action, cx);
@@ -3140,6 +3216,7 @@ impl KeelRoot {
         self.status = match mode {
             GotoMode::File => "Go to file".into(),
             GotoMode::Action => "Go to action".into(),
+            GotoMode::Symbol => "Go to symbol".into(),
         };
         cx.notify();
     }
@@ -3168,6 +3245,14 @@ impl KeelRoot {
                         if results.len() >= 50 {
                             break;
                         }
+                    }
+                }
+            }
+            GotoMode::Symbol => {
+                for (name, line, _) in &self.lsp_symbols {
+                    let entry = format!("{name}:{}:{}", line + 1, 0);
+                    if q.is_empty() || name.to_lowercase().contains(&q) {
+                        results.push(entry);
                     }
                 }
             }
@@ -3238,6 +3323,23 @@ impl KeelRoot {
                     self.open_file_in_editor(path, cx);
                     return;
                 }
+            }
+            GotoMode::Symbol => {
+                let mut parts = sel.rsplitn(3, ':');
+                let _char = parts
+                    .next()
+                    .and_then(|c| c.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let line = parts
+                    .next()
+                    .and_then(|l| l.parse::<usize>().ok())
+                    .unwrap_or(1);
+                let off = keel_editor::offset_at(&self.editor.text, line.saturating_sub(1), 0);
+                self.editor.cursor = off.min(self.editor.text.len());
+                self.editor.selection_anchor = None;
+                self.show_goto = false;
+                cx.notify();
+                return;
             }
             GotoMode::Action => {
                 self.show_goto = false;
@@ -3385,6 +3487,7 @@ impl KeelRoot {
         let mode = match self.goto_mode {
             GotoMode::File => "Files",
             GotoMode::Action => "Actions",
+            GotoMode::Symbol => "Symbols",
         };
         panel = panel.child(format!(
             "Go to {mode} (Esc close, Enter open, type to filter)"
@@ -3690,6 +3793,7 @@ impl KeelRoot {
         self.poll_lsp_references();
         self.poll_lsp_rename();
         self.poll_lsp_code_actions();
+        self.poll_lsp_symbols();
         self.ensure_cursor_visible();
         if self.show_terminal {
             let (w, h) = self.viewport_size;
@@ -4616,6 +4720,8 @@ fn main() {
                         show_rename: false,
                         rename_input: String::new(),
                         lsp_pending_code_actions: None,
+                        lsp_pending_symbols: None,
+                        lsp_symbols: Vec::new(),
                         lsp_code_actions: Vec::new(),
                         lsp_code_action_selected: 0,
                         show_lsp_code_actions: false,
