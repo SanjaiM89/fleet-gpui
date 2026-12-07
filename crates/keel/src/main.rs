@@ -169,6 +169,7 @@ struct KeelRoot {
     diff_side_by_side: bool,
     editor_scroll: usize,
     saved_text: String,
+    pending_close_tab: bool,
     folded_lines: std::collections::HashSet<usize>,
     gutter_marks: Vec<char>,
     show_find: bool,
@@ -1037,6 +1038,7 @@ impl KeelRoot {
             match std::fs::write(&path, &self.editor.text) {
                 Ok(_) => {
                     self.saved_text = self.editor.text.clone();
+                    self.pending_close_tab = false;
                     self.status = format!("Saved {}", path.display());
                     self.notifications.push(Severity::Info, self.status.clone());
                     self.refresh_git_status();
@@ -2175,12 +2177,19 @@ impl KeelRoot {
             return;
         }
         if ctrl && key.eq_ignore_ascii_case("w") {
-            if let Some(g) = self.layout.editor.first_group_mut()
-                && let Some(active) = g.active_tab.clone()
-            {
-                self.layout.editor.close_tab(&active);
-                self.save_layout();
-                self.status = "Closed tab".into();
+            let dirty = self.editor.text != self.saved_text;
+            if dirty && !self.pending_close_tab {
+                self.pending_close_tab = true;
+                self.status = "Unsaved changes: Ctrl+W again to discard, Ctrl+S to save".into();
+            } else {
+                self.pending_close_tab = false;
+                if let Some(g) = self.layout.editor.first_group_mut()
+                    && let Some(active) = g.active_tab.clone()
+                {
+                    self.layout.editor.close_tab(&active);
+                    self.save_layout();
+                    self.status = "Closed tab".into();
+                }
             }
             cx.notify();
             return;
@@ -3818,6 +3827,7 @@ fn main() {
                         diff_side_by_side: false,
                         editor_scroll: 0,
                         saved_text: String::new(),
+                        pending_close_tab: false,
                         folded_lines: std::collections::HashSet::new(),
                         gutter_marks: Vec::new(),
                         show_find: false,
