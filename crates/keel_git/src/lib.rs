@@ -193,6 +193,20 @@ pub fn mark_resolved(dir: &Path, path: &str) -> Result<(), String> {
     }
 }
 
+pub fn checkout(dir: &Path, branch: &str) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["checkout", branch])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub fn branches(dir: &Path) -> Vec<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -310,6 +324,23 @@ mod tests {
         let log = log_head(&dir, 10);
         assert!(!log.is_empty());
         assert!(log[0].contains("init"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn checkout_switches_branch() {
+        let dir = std::env::temp_dir().join(format!("keel-git-co-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-b", "main"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "init"]);
+        git(&dir, &["checkout", "-b", "feature"]);
+        checkout(&dir, "main").unwrap();
+        assert_eq!(branch(&dir).as_deref(), Some("main"));
         let _ = fs::remove_dir_all(&dir);
     }
 

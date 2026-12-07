@@ -224,6 +224,9 @@ struct KeelRoot {
     git_commit_msg: String,
     git_panel_selected: usize,
     git_panel_file_focus: bool,
+    git_branch_mode: bool,
+    git_branch_selected: usize,
+    git_branches: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1967,6 +1970,37 @@ impl KeelRoot {
 
         if self.show_git_panel {
             let git_entries: Vec<keel_git::GitStatusEntry> = self.git_status.entries.clone();
+            if self.git_branch_mode {
+                match key {
+                    "escape" => self.git_branch_mode = false,
+                    "up" => self.git_branch_selected = self.git_branch_selected.saturating_sub(1),
+                    "down" => {
+                        if !self.git_branches.is_empty() {
+                            self.git_branch_selected =
+                                (self.git_branch_selected + 1).min(self.git_branches.len() - 1);
+                        }
+                    }
+                    "enter" => {
+                        if let (Some(root), Some(br)) = (
+                            self.workspace.as_ref().map(|w| w.root.clone()),
+                            self.git_branches.get(self.git_branch_selected).cloned(),
+                        ) {
+                            match keel_git::checkout(&root, &br) {
+                                Ok(()) => {
+                                    self.refresh_git_status();
+                                    self.git_branch_mode = false;
+                                    self.status = format!("Checked out {br}");
+                                    let _ = self.filetree.refresh();
+                                }
+                                Err(e) => self.status = format!("Checkout failed: {e}"),
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                cx.notify();
+                return;
+            }
             match key {
                 "escape" => {
                     self.show_git_panel = false;
@@ -2211,22 +2245,16 @@ impl KeelRoot {
                                 }
                                 self.status = "Git blame".into();
                             } else {
-                                let lines = keel_git::branches(&ws.root);
-                                self.diff_lines = lines
-                                    .into_iter()
-                                    .map(|t| keel_diff::DiffLine {
-                                        kind: keel_diff::DiffKind::Context,
-                                        text: t,
+                                self.git_branches = keel_git::branches(&ws.root);
+                                self.git_branch_selected = self
+                                    .git_branches
+                                    .iter()
+                                    .position(|b| {
+                                        Some(b.as_str()) == self.git_status.branch.as_deref()
                                     })
-                                    .collect();
-                                self.show_diff = true;
-                                self.show_git_panel = false;
-                                if let Some(p) =
-                                    self.layout.panels.iter_mut().find(|p| p.id == "bottom")
-                                {
-                                    p.visible = true;
-                                }
-                                self.status = "Git branches".into();
+                                    .unwrap_or(0);
+                                self.git_branch_mode = true;
+                                self.status = "Branches: Enter checkout, Esc cancel".into();
                             }
                         }
                     } else if key_char.len() == 1 {
@@ -3796,6 +3824,22 @@ impl KeelRoot {
                     self.git_status.branch.as_deref().unwrap_or("-"),
                     self.git_status.entries.len()
                 ));
+                if self.git_branch_mode {
+                    panel = panel.child("Branches (Enter checkout, Esc cancel):");
+                    for (i, b) in self.git_branches.iter().take(30).enumerate() {
+                        let marker = if i == self.git_branch_selected {
+                            "> "
+                        } else {
+                            "  "
+                        };
+                        let cur = if Some(b.as_str()) == self.git_status.branch.as_deref() {
+                            " *"
+                        } else {
+                            ""
+                        };
+                        panel = panel.child(format!("{marker}{b}{cur}"));
+                    }
+                }
                 for (i, e) in self.git_status.entries.iter().take(20).enumerate() {
                     let marker = if self.git_panel_file_focus && i == self.git_panel_selected {
                         ">"
@@ -4360,6 +4404,9 @@ fn main() {
                         git_commit_msg: String::new(),
                         git_panel_selected: 0,
                         git_panel_file_focus: false,
+                        git_branch_mode: false,
+                        git_branch_selected: 0,
+                        git_branches: Vec::new(),
                     };
                     root.refresh_git_status();
                     root.start_fs_poll(cx);
