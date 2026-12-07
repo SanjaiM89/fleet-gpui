@@ -177,6 +177,7 @@ struct KeelRoot {
     editor_scroll: usize,
     saved_text: String,
     pending_close_tab: bool,
+    editor_crlf: bool,
     folded_lines: std::collections::HashSet<usize>,
     gutter_marks: Vec<char>,
     show_find: bool,
@@ -595,7 +596,12 @@ impl KeelRoot {
                 if let Some(parent) = target.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                std::fs::write(&target, &self.editor.text)
+                let out_text = if self.editor_crlf {
+                    self.editor.text.replace('\n', "\r\n")
+                } else {
+                    self.editor.text.clone()
+                };
+                std::fs::write(&target, &out_text)
             }
         };
         match result {
@@ -1557,7 +1563,12 @@ impl KeelRoot {
 
     fn save_active_file(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = self.editor_path.clone() {
-            match std::fs::write(&path, &self.editor.text) {
+            let out_text = if self.editor_crlf {
+                self.editor.text.replace('\n', "\r\n")
+            } else {
+                self.editor.text.clone()
+            };
+            match std::fs::write(&path, &out_text) {
                 Ok(_) => {
                     self.saved_text = self.editor.text.clone();
                     self.pending_close_tab = false;
@@ -3967,6 +3978,12 @@ impl KeelRoot {
         } else {
             match std::fs::read_to_string(&path) {
                 Ok(text) => {
+                    self.editor_crlf = text.contains("\r\n");
+                    let text = if self.editor_crlf {
+                        text.replace("\r\n", "\n")
+                    } else {
+                        text
+                    };
                     self.saved_text = text.clone();
                     self.editor = EditorBuffer::new(text);
                     self.editor_path = Some(path.clone());
@@ -5067,6 +5084,7 @@ fn main() {
                         editor_scroll: 0,
                         saved_text: String::new(),
                         pending_close_tab: false,
+                        editor_crlf: false,
                         folded_lines: std::collections::HashSet::new(),
                         gutter_marks: Vec::new(),
                         show_find: false,
