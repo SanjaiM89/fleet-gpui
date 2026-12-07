@@ -222,6 +222,29 @@ enum FileOpKind {
 }
 
 impl KeelRoot {
+    /// Periodically refresh the file tree so external filesystem changes appear.
+    fn start_fs_poll(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(2))
+                    .await;
+                let alive = this
+                    .update(cx, |root, cx| {
+                        if root.workspace.is_some() {
+                            let _ = root.filetree.refresh();
+                            cx.notify();
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn active_theme<'a>(&'a self, cx: &'a App) -> &'a KeelTheme {
         cx.global::<KeelTheme>()
     }
@@ -3742,6 +3765,7 @@ fn main() {
                         git_panel_file_focus: false,
                     };
                     root.refresh_git_status();
+                    root.start_fs_poll(cx);
 
                     if let Some(theme_name) = root
                         .settings
