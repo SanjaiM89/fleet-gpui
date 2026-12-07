@@ -202,6 +202,10 @@ struct KeelRoot {
     lsp_pending_rename: Option<i64>,
     show_rename: bool,
     rename_input: String,
+    lsp_pending_code_actions: Option<i64>,
+    lsp_code_actions: Vec<(String, Option<serde_json::Value>)>,
+    lsp_code_action_selected: usize,
+    show_lsp_code_actions: bool,
     show_lsp_completion: bool,
     show_lsp_hover: bool,
     show_history: bool,
@@ -1179,6 +1183,72 @@ impl KeelRoot {
         self.status = format!("Rename applied: {n} edits");
     }
 
+    fn request_lsp_code_actions(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for code actions".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        let (line, character) = self.cursor_line_col();
+        let diags: Vec<serde_json::Value> = lsp
+            .diagnostics
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|d| d.line == line)
+            .map(|d| {
+                serde_json::json!({
+                    "range": {"start": {"line": d.line, "character": 0}, "end": {"line": d.line, "character": 0}},
+                    "message": d.message,
+                    "severity": d.severity
+                })
+            })
+            .collect();
+        match lsp.code_actions(&uri, line, character, serde_json::Value::Array(diags)) {
+            Ok(id) => {
+                self.lsp_pending_code_actions = Some(id);
+                self.status = "Code actions requested".into();
+            }
+            Err(e) => self.status = format!("Code actions failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_code_actions(&mut self) {
+        let Some(id) = self.lsp_pending_code_actions else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_code_actions = None;
+        let arr = resp
+            .get("result")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        self.lsp_code_actions = arr
+            .iter()
+            .filter_map(|a| {
+                let title = a.get("title").and_then(|v| v.as_str())?.to_string();
+                let edit = a.get("edit").cloned();
+                Some((title, edit))
+            })
+            .collect();
+        if self.lsp_code_actions.is_empty() {
+            self.lsp_code_actions
+                .push(("(no code actions)".into(), None));
+        }
+        self.lsp_code_action_selected = 0;
+        self.show_lsp_code_actions = true;
+    }
+
     fn refresh_diff(&mut self) {
         self.diff_lines.clear();
         let Some(path) = self.editor_path.clone() else {
@@ -1701,6 +1771,42 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if self.show_lsp_code_actions {
+            match key {
+                "escape" => {
+                    self.show_lsp_code_actions = false;
+                    self.lsp_code_actions.clear();
+                    self.status = "Code actions closed".into();
+                }
+                "up" => {
+                    self.lsp_code_action_selected = self.lsp_code_action_selected.saturating_sub(1);
+                }
+                "down" => {
+                    if !self.lsp_code_actions.is_empty() {
+                        self.lsp_code_action_selected = (self.lsp_code_action_selected + 1)
+                            .min(self.lsp_code_actions.len() - 1);
+                    }
+                }
+                "enter" => {
+                    if let Some((_, Some(edit))) = self
+                        .lsp_code_actions
+                        .get(self.lsp_code_action_selected)
+                        .cloned()
+                    {
+                        let n = self.apply_workspace_edit(&edit);
+                        self.status = format!("Code action applied: {n} edits");
+                    } else {
+                        self.status = "Code action has no edit".into();
+                    }
+                    self.show_lsp_code_actions = false;
+                    self.lsp_code_actions.clear();
+                }
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
+
         if self.show_lsp_completion {
             match key {
                 "escape" => {
@@ -2363,6 +2469,11 @@ impl KeelRoot {
             self.show_rename = true;
             self.rename_input.clear();
             self.status = "Rename: type new name, Enter apply, Esc cancel".into();
+            cx.notify();
+            return;
+        }
+        if event.keystroke.modifiers.alt && key == "enter" {
+            self.request_lsp_code_actions();
             cx.notify();
             return;
         }
@@ -3316,6 +3427,7 @@ impl KeelRoot {
         self.poll_lsp_format();
         self.poll_lsp_references();
         self.poll_lsp_rename();
+        self.poll_lsp_code_actions();
         self.ensure_cursor_visible();
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
@@ -3603,6 +3715,7 @@ impl KeelRoot {
             || self.show_rename
             || self.show_lsp_hover
             || self.show_lsp_completion
+            || self.show_lsp_code_actions
             || self.show_run
             || self.show_terminal
             || self.show_git_panel
@@ -3708,6 +3821,41 @@ impl KeelRoot {
                     "Rename: {}_  (Enter apply, Esc cancel)",
                     self.rename_input
                 ));
+            } else if self.show_lsp_hover {
+                panel = panel.child("LSP Hover (Esc close)");
+                let text = self
+                    .lsp_hover
+                    .clone()
+                    .unwrap_or_else(|| "Waiting for hover...".into());
+                for line in text.lines().take(60) {
+                    panel = panel.child(line.to_string());
+                }
+            } else if self.show_lsp_completion {
+                panel = panel.child(format!(
+                    "LSP Completion (Enter apply, Esc close): {} items",
+                    self.lsp_completions.len()
+                ));
+                for (i, item) in self.lsp_completions.iter().take(60).enumerate() {
+                    let marker = if i == self.lsp_completion_selected {
+                        "> "
+                    } else {
+                        "  "
+                    };
+                    panel = panel.child(format!("{marker}{item}"));
+                }
+            } else if self.show_lsp_code_actions {
+                panel = panel.child(format!(
+                    "Code Actions (Enter apply, Esc close): {} items",
+                    self.lsp_code_actions.len()
+                ));
+                for (i, (title, _)) in self.lsp_code_actions.iter().take(60).enumerate() {
+                    let marker = if i == self.lsp_code_action_selected {
+                        "> "
+                    } else {
+                        "  "
+                    };
+                    panel = panel.child(format!("{marker}{title}"));
+                }
             } else if self.show_diff {
                 let hs = keel_diff::hunks(&self.diff_lines);
                 let sel = self.diff_selected_hunk.min(hs.len().saturating_sub(1));
@@ -4129,6 +4277,10 @@ fn main() {
                         lsp_pending_rename: None,
                         show_rename: false,
                         rename_input: String::new(),
+                        lsp_pending_code_actions: None,
+                        lsp_code_actions: Vec::new(),
+                        lsp_code_action_selected: 0,
+                        show_lsp_code_actions: false,
                         show_lsp_completion: false,
                         show_lsp_hover: false,
                         show_history: false,

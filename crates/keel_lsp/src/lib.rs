@@ -187,6 +187,26 @@ impl LspClient {
             }),
         )
     }
+
+    pub fn code_actions(
+        &self,
+        uri: &str,
+        line: u32,
+        character: u32,
+        diagnostics: Value,
+    ) -> std::io::Result<i64> {
+        self.request(
+            "textDocument/codeAction",
+            json!({
+                "textDocument":{"uri":uri},
+                "range":{
+                    "start":{"line":line,"character":character},
+                    "end":{"line":line,"character":character}
+                },
+                "context":{"diagnostics":diagnostics}
+            }),
+        )
+    }
 }
 
 fn read_loop(
