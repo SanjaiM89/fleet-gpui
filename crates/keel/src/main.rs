@@ -196,6 +196,7 @@ struct KeelRoot {
     terminal_active: usize,
     viewport_size: (f32, f32),
     terminal_size: (u16, u16),
+    terminal_scroll: usize,
     lsp: Option<keel_lsp::LspClient>,
     lsp_version: i32,
     lsp_hover: Option<String>,
@@ -2176,7 +2177,9 @@ impl KeelRoot {
                     self.status = "Terminal closed".into();
                 }
                 "pageup" => {
-                    if !self.terminals.is_empty() {
+                    if event.keystroke.modifiers.shift {
+                        self.terminal_scroll += 10;
+                    } else if !self.terminals.is_empty() {
                         self.terminal_active = if self.terminal_active == 0 {
                             self.terminals.len() - 1
                         } else {
@@ -2185,11 +2188,14 @@ impl KeelRoot {
                     }
                 }
                 "pagedown" => {
-                    if !self.terminals.is_empty() {
+                    if event.keystroke.modifiers.shift {
+                        self.terminal_scroll = self.terminal_scroll.saturating_sub(10);
+                    } else if !self.terminals.is_empty() {
                         self.terminal_active = (self.terminal_active + 1) % self.terminals.len();
                     }
                 }
                 "enter" => {
+                    self.terminal_scroll = 0;
                     let alive = self
                         .active_terminal()
                         .map(|t| t.is_alive())
@@ -2216,6 +2222,7 @@ impl KeelRoot {
                     }
                 }
                 _ => {
+                    self.terminal_scroll = 0;
                     if event.keystroke.modifiers.control
                         && event.keystroke.modifiers.shift
                         && key.eq_ignore_ascii_case("n")
@@ -4314,14 +4321,17 @@ impl KeelRoot {
                     .map(|t| t.snapshot())
                     .unwrap_or_default();
                 let parsed = keel_terminal::parse_ansi(&raw);
-                for line in parsed
-                    .iter()
-                    .rev()
-                    .take(200)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                {
+                let total = parsed.len();
+                let max_scroll = total.saturating_sub(1);
+                let scroll = self.terminal_scroll.min(max_scroll);
+                if scroll > 0 {
+                    panel = panel.child(format!(
+                        "[scrolled back {scroll} lines - Shift+PgDn to return]"
+                    ));
+                }
+                let end = total - scroll;
+                let start = end.saturating_sub(200);
+                for line in &parsed[start..end] {
                     let mut row = div().flex().flex_row();
                     for span in line {
                         let mut d = div().child(span.text.clone());
@@ -4980,6 +4990,7 @@ fn main() {
                         terminal_active: 0,
                         viewport_size: (0.0, 0.0),
                         terminal_size: (80, 24),
+                        terminal_scroll: 0,
                         lsp: None,
                         lsp_version: 1,
                         lsp_hover: None,
