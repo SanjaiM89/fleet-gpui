@@ -229,6 +229,88 @@ impl EditorBuffer {
         self.selection_anchor = None;
     }
 
+    /// Move the current line up one position.
+    pub fn move_line_up(&mut self) {
+        let c = self.cursor.min(self.text.len());
+        let start = self.text[..c].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        if start == 0 {
+            return;
+        }
+        let prev_start = self.text[..start - 1]
+            .rfind('\n')
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let prev = self.text[prev_start..start - 1].to_string();
+        let cur_end = self.text[c..]
+            .find('\n')
+            .map(|i| c + i)
+            .unwrap_or(self.text.len());
+        let cur = self.text[start..cur_end].to_string();
+        let col = c - start;
+        self.push_undo();
+        let head = self.text[..prev_start].to_string();
+        let rest = self.text[cur_end..].to_string();
+        let mut new = head;
+        new.push_str(&cur);
+        new.push('\n');
+        new.push_str(&prev);
+        new.push_str(&rest);
+        self.text = new;
+        let new_start = prev_start;
+        self.cursor = (new_start + col).min(self.text.len());
+        self.selection_anchor = None;
+    }
+
+    /// Move the current line down one position.
+    pub fn move_line_down(&mut self) {
+        let c = self.cursor.min(self.text.len());
+        let start = self.text[..c].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let end = self.text[c..]
+            .find('\n')
+            .map(|i| c + i)
+            .unwrap_or(self.text.len());
+        if end == self.text.len() {
+            return;
+        }
+        let next_start = end + 1;
+        let next_end = self.text[next_start..]
+            .find('\n')
+            .map(|i| next_start + i)
+            .unwrap_or(self.text.len());
+        let cur = self.text[start..end].to_string();
+        let next = self.text[next_start..next_end].to_string();
+        let col = c - start;
+        self.push_undo();
+        let head = self.text[..start].to_string();
+        let rest = self.text[next_end..].to_string();
+        let mut new = head;
+        new.push_str(&next);
+        new.push('\n');
+        new.push_str(&cur);
+        new.push_str(&rest);
+        self.text = new;
+        let new_start = start + next.len() + 1;
+        self.cursor = (new_start + col).min(self.text.len());
+        self.selection_anchor = None;
+    }
+
+    /// Join the current line with the next one.
+    pub fn join_lines(&mut self) {
+        let c = self.cursor.min(self.text.len());
+        let Some(nl) = self.text[c..].find('\n').map(|i| c + i) else {
+            return;
+        };
+        let mut end = nl + 1;
+        let bytes = self.text.as_bytes();
+        while end < self.text.len() && (bytes[end] == b' ' || bytes[end] == b'\t') {
+            end += 1;
+        }
+        self.push_undo();
+        self.text.replace_range(nl..end, " ");
+        self.cursor = nl + 1;
+        self.selection_anchor = None;
+    }
+
     /// Typing assist: auto-close brackets/quotes, skip over closers, wrap selections.
     pub fn type_char(&mut self, c: char) {
         const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
@@ -452,6 +534,26 @@ pub fn offset_at(text: &str, line: usize, character: usize) -> usize {
     pos.min(text.len())
 }
 
+/// Byte offset for a UTF-16 offset.
+pub fn byte_from_utf16(text: &str, utf16: usize) -> usize {
+    let mut units = 0usize;
+    for (i, ch) in text.char_indices() {
+        if units >= utf16 {
+            return i;
+        }
+        units += ch.len_utf16();
+    }
+    text.len()
+}
+
+/// UTF-16 offset for a byte offset.
+pub fn utf16_from_byte(text: &str, byte: usize) -> usize {
+    text[..byte.min(text.len())]
+        .chars()
+        .map(|c| c.len_utf16())
+        .sum()
+}
+
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -596,6 +698,20 @@ mod tests {
     }
 
     #[test]
+    fn utf16_helpers() {
+        use super::{byte_from_utf16, utf16_from_byte};
+        let t = "a\u{1F600}b";
+        assert_eq!(byte_from_utf16(t, 0), 0);
+        assert_eq!(byte_from_utf16(t, 1), 1);
+        assert_eq!(byte_from_utf16(t, 3), 5);
+        assert_eq!(byte_from_utf16(t, 4), t.len());
+        assert_eq!(utf16_from_byte(t, 0), 0);
+        assert_eq!(utf16_from_byte(t, 1), 1);
+        assert_eq!(utf16_from_byte(t, 5), 3);
+        assert_eq!(utf16_from_byte(t, t.len()), 4);
+    }
+
+    #[test]
     fn offset_at_positions() {
         use super::offset_at;
         let t = "ab\ncd\nef";
@@ -609,6 +725,19 @@ mod tests {
         let t2 = "a\u{1F600}b";
         assert_eq!(offset_at(t2, 0, 1), 1);
         assert_eq!(offset_at(t2, 0, 3), 5);
+    }
+
+    #[test]
+    fn move_and_join_lines() {
+        use super::EditorBuffer;
+        let mut b = EditorBuffer::new("one\ntwo\nthree".to_string());
+        b.cursor = 5; // inside "two"
+        b.move_line_up();
+        assert_eq!(b.text, "two\none\nthree");
+        b.move_line_down();
+        assert_eq!(b.text, "one\ntwo\nthree");
+        b.join_lines();
+        assert_eq!(b.text, "one\ntwo three");
     }
 
     #[test]

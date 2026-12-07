@@ -2823,6 +2823,21 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && shift && key.eq_ignore_ascii_case("up") {
+            self.editor.move_line_up();
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && key.eq_ignore_ascii_case("down") {
+            self.editor.move_line_down();
+            cx.notify();
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("j") {
+            self.editor.join_lines();
+            cx.notify();
+            return;
+        }
         if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("up") {
             self.editor.add_cursor_above();
             cx.notify();
@@ -3719,6 +3734,7 @@ impl KeelRoot {
             "  find-in-path: Tab query/replace/filter | Alt+C case | Alt+X regex | Alt+R replace all | Ctrl+Enter replace hit",
             "Edit: Ctrl+S save | Ctrl+Shift+S save as | Ctrl+Z/Y undo/redo | Ctrl+A/C/X/V select/clipboard",
             "  Tab/Shift+Tab indent | Ctrl+/ comment | Ctrl+Shift+K delete line | Alt+Shift+Down duplicate line",
+            "  Ctrl+Shift+Up/Down move line | Ctrl+J join lines",
             "  Ctrl+Shift+[ / ] fold/unfold | Alt+Up/Down add cursor | Esc clear cursors | PgUp/PgDn scroll",
             "Tabs: Ctrl+W close | Ctrl+Tab cycle | Alt+Shift+Left/Right reorder",
             "Panels: Ctrl+L left | Ctrl+R right | Ctrl+B bottom | Ctrl+, settings",
