@@ -108,6 +108,10 @@ fn layout_path() -> PathBuf {
     config_dir().join("layout.json")
 }
 
+fn session_path() -> PathBuf {
+    config_dir().join("session.json")
+}
+
 fn load_fonts(cx: &App) {
     let fonts = vec![
         JB_MONO_REGULAR.to_vec().into(),
@@ -492,6 +496,61 @@ impl KeelRoot {
 
     fn save_layout(&self) {
         let _ = self.layout.save_to_file(layout_path());
+        self.save_session();
+    }
+
+    fn save_session(&self) {
+        let mut tabs = Vec::new();
+        let mut active = None;
+        if let Some(g) = self.layout.editor.first_group() {
+            for t in &g.tabs {
+                tabs.push(t.id.clone());
+            }
+            active = g.active_tab.clone();
+        }
+        let st = keel_layout::SessionState {
+            workspace: self
+                .workspace
+                .as_ref()
+                .map(|w| w.root.to_string_lossy().to_string()),
+            tabs,
+            active,
+            cursor: self.editor.cursor,
+            scroll: self.editor_scroll,
+        };
+        let _ = st.save_to_file(session_path());
+    }
+
+    fn restore_session(&mut self, cx: &mut Context<Self>) {
+        let Ok(st) = keel_layout::SessionState::load_from_file(session_path()) else {
+            return;
+        };
+        let current_ws = self
+            .workspace
+            .as_ref()
+            .map(|w| w.root.to_string_lossy().to_string());
+        if st.workspace != current_ws {
+            return;
+        }
+        let mut restored_active = None;
+        for tab in &st.tabs {
+            let path = PathBuf::from(tab);
+            if !path.exists() {
+                continue;
+            }
+            self.open_file_in_editor(path, cx);
+        }
+        if let Some(active) = st.active
+            && PathBuf::from(&active).exists()
+        {
+            restored_active = Some(PathBuf::from(active));
+        }
+        if let Some(path) = restored_active {
+            self.open_file_in_editor(path, cx);
+            self.editor.cursor = st.cursor.min(self.editor.text.len());
+            self.editor_scroll = st.scroll;
+            self.ensure_cursor_visible();
+        }
     }
     fn refresh_history(&mut self) {
         self.history_snapshots.clear();
@@ -985,6 +1044,7 @@ impl KeelRoot {
                 self.workspace = Some(ws);
                 self.mode = ViewMode::Workspace;
                 self.refresh_git_status();
+                self.restore_session(cx);
             }
             Err(e) => {
                 self.status = format!("Open failed: {e}");

@@ -78,6 +78,13 @@ impl LayoutNode {
         LayoutNode::Group(TabGroup::new(id))
     }
 
+    pub fn first_group(&self) -> Option<&TabGroup> {
+        match self {
+            LayoutNode::Group(g) => Some(g),
+            LayoutNode::Split { children, .. } => children.iter().find_map(|c| c.first_group()),
+        }
+    }
+
     pub fn first_group_mut(&mut self) -> Option<&mut TabGroup> {
         match self {
             LayoutNode::Group(g) => Some(g),
@@ -264,9 +271,51 @@ impl WorkspaceLayout {
     }
 }
 
+/// Persisted editor session: open tab paths, active tab, cursor and scroll.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SessionState {
+    pub workspace: Option<String>,
+    pub tabs: Vec<String>,
+    pub active: Option<String>,
+    pub cursor: usize,
+    pub scroll: usize,
+}
+
+impl SessionState {
+    pub fn save_to_file(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+        if let Some(parent) = path.as_ref().parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let s = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        std::fs::write(path, s)
+    }
+
+    pub fn load_from_file(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        let s = std::fs::read_to_string(path)?;
+        serde_json::from_str(&s).map_err(std::io::Error::other)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_state_round_trip() {
+        let dir = std::env::temp_dir().join(format!("keel-session-{}", std::process::id()));
+        let path = dir.join("session.json");
+        let st = SessionState {
+            workspace: Some("/ws".into()),
+            tabs: vec!["/a.rs".into(), "/b.rs".into()],
+            active: Some("/b.rs".into()),
+            cursor: 42,
+            scroll: 3,
+        };
+        st.save_to_file(&path).unwrap();
+        let loaded = SessionState::load_from_file(&path).unwrap();
+        assert_eq!(st, loaded);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn tab_open_close_and_active() {
