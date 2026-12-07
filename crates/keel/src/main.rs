@@ -189,6 +189,8 @@ struct KeelRoot {
     show_terminal: bool,
     terminals: Vec<keel_terminal::TerminalSession>,
     terminal_active: usize,
+    viewport_size: (f32, f32),
+    terminal_size: (u16, u16),
     lsp: Option<keel_lsp::LspClient>,
     lsp_version: i32,
     lsp_hover: Option<String>,
@@ -277,7 +279,8 @@ impl KeelRoot {
 
     fn spawn_terminal(&mut self) -> usize {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-        match keel_terminal::TerminalSession::spawn(&shell, 24, 80) {
+        let (cols, rows) = self.terminal_size;
+        match keel_terminal::TerminalSession::spawn(&shell, rows, cols) {
             Ok(t) => {
                 self.terminals.push(t);
                 self.terminal_active = self.terminals.len() - 1;
@@ -3659,6 +3662,19 @@ impl KeelRoot {
         self.poll_lsp_rename();
         self.poll_lsp_code_actions();
         self.ensure_cursor_visible();
+        if self.show_terminal {
+            let (w, h) = self.viewport_size;
+            if w > 0.0 && h > 0.0 {
+                let cols = ((w * 0.85) / 8.0).clamp(20.0, 400.0) as u16;
+                let rows = ((h * 0.2) / 18.0).clamp(5.0, 200.0) as u16;
+                if (cols, rows) != self.terminal_size {
+                    self.terminal_size = (cols, rows);
+                    if let Some(t) = self.active_terminal() {
+                        t.resize(rows, cols);
+                    }
+                }
+            }
+        }
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
@@ -4294,7 +4310,9 @@ impl KeelRoot {
 }
 
 impl Render for KeelRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let vs = window.viewport_size();
+        self.viewport_size = (f32::from(vs.width), f32::from(vs.height));
         let theme = self.active_theme(cx).clone();
         let bg = theme
             .color("background.primary")
@@ -4532,6 +4550,8 @@ fn main() {
                         show_terminal: false,
                         terminals: Vec::new(),
                         terminal_active: 0,
+                        viewport_size: (0.0, 0.0),
+                        terminal_size: (80, 24),
                         lsp: None,
                         lsp_version: 1,
                         lsp_hover: None,
