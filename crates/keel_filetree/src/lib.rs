@@ -52,6 +52,7 @@ impl FileNode {
 #[derive(Debug, Clone)]
 pub struct FileTree {
     pub root: Option<FileNode>,
+    pub show_hidden: bool,
 }
 
 impl Default for FileTree {
@@ -62,22 +63,31 @@ impl Default for FileTree {
 
 impl FileTree {
     pub fn new() -> Self {
-        Self { root: None }
+        Self {
+            root: None,
+            show_hidden: false,
+        }
+    }
+
+    pub fn set_show_hidden(&mut self, show: bool) -> io::Result<()> {
+        self.show_hidden = show;
+        self.refresh()
     }
 
     pub fn set_root(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
         let path = path.as_ref().to_path_buf();
         let mut node = FileNode::dir(path, 0);
         node.expanded = true;
-        load_children(&mut node)?;
+        load_children(&mut node, self.show_hidden)?;
         node.children_loaded = true;
         self.root = Some(node);
         Ok(())
     }
 
     pub fn toggle(&mut self, path: &Path) -> io::Result<()> {
+        let hidden = self.show_hidden;
         if let Some(root) = self.root.as_mut() {
-            toggle_node(root, path)?;
+            toggle_node(root, path, hidden)?;
         }
         Ok(())
     }
@@ -91,8 +101,9 @@ impl FileTree {
     }
 
     pub fn refresh(&mut self) -> io::Result<()> {
+        let hidden = self.show_hidden;
         if let Some(root) = self.root.as_mut() {
-            refresh_node(root)?;
+            refresh_node(root, hidden)?;
         }
         Ok(())
     }
@@ -144,12 +155,15 @@ pub struct FileRow {
     pub depth: usize,
 }
 
-fn load_children(node: &mut FileNode) -> io::Result<()> {
+fn load_children(node: &mut FileNode, show_hidden: bool) -> io::Result<()> {
     if !node.is_dir {
         return Ok(());
     }
     let mut entries: Vec<_> = match fs::read_dir(&node.path) {
-        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
+        Ok(rd) => rd
+            .filter_map(|e| e.ok())
+            .filter(|e| show_hidden || !e.file_name().to_string_lossy().starts_with('.'))
+            .collect(),
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
         Err(e) => return Err(e),
     };
@@ -179,19 +193,19 @@ fn load_children(node: &mut FileNode) -> io::Result<()> {
     Ok(())
 }
 
-fn toggle_node(node: &mut FileNode, path: &Path) -> io::Result<bool> {
+fn toggle_node(node: &mut FileNode, path: &Path, show_hidden: bool) -> io::Result<bool> {
     if node.path == path {
         if node.is_dir {
             node.expanded = !node.expanded;
             if node.expanded && !node.children_loaded {
-                load_children(node)?;
+                load_children(node, show_hidden)?;
             }
         }
         return Ok(true);
     }
     if node.is_dir && node.expanded {
         for child in &mut node.children {
-            if toggle_node(child, path)? {
+            if toggle_node(child, path, show_hidden)? {
                 return Ok(true);
             }
         }
@@ -227,7 +241,7 @@ fn reveal_node(node: &mut FileNode, target: &Path) -> io::Result<bool> {
         return Ok(false);
     }
     if !node.children_loaded {
-        load_children(node)?;
+        load_children(node, false)?;
     }
     node.expanded = true;
     for child in &mut node.children {
@@ -238,7 +252,7 @@ fn reveal_node(node: &mut FileNode, target: &Path) -> io::Result<bool> {
     Ok(is_ancestor)
 }
 
-fn refresh_node(node: &mut FileNode) -> io::Result<()> {
+fn refresh_node(node: &mut FileNode, show_hidden: bool) -> io::Result<()> {
     if !node.is_dir {
         return Ok(());
     }
@@ -251,15 +265,15 @@ fn refresh_node(node: &mut FileNode) -> io::Result<()> {
         .filter(|c| c.is_dir)
         .map(|c| (c.path.clone(), c.expanded))
         .collect();
-    load_children(node)?;
+    load_children(node, show_hidden)?;
     for c in &mut node.children {
         if c.is_dir
             && let Some(expanded) = old_expanded.get(&c.path)
         {
             c.expanded = *expanded;
             if c.expanded {
-                load_children(c)?;
-                refresh_node(c)?;
+                load_children(c, show_hidden)?;
+                refresh_node(c, show_hidden)?;
             }
         }
     }
@@ -298,6 +312,22 @@ mod tests {
         ft.toggle(&root.join("dir")).unwrap();
         let rows = ft.visible_rows();
         assert!(rows.iter().any(|r| r.name == "a.txt"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn hidden_files_filtered() {
+        let root = tmp("hidden");
+        fs::write(root.join(".secret"), "s").unwrap();
+        fs::write(root.join("visible.txt"), "v").unwrap();
+        let mut ft = FileTree::new();
+        ft.set_root(&root).unwrap();
+        let rows = ft.visible_rows();
+        assert!(rows.iter().any(|r| r.name == "visible.txt"));
+        assert!(!rows.iter().any(|r| r.name == ".secret"));
+        ft.set_show_hidden(true).unwrap();
+        let rows = ft.visible_rows();
+        assert!(rows.iter().any(|r| r.name == ".secret"));
         let _ = fs::remove_dir_all(root);
     }
 

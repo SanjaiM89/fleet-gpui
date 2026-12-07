@@ -40,10 +40,35 @@ pub fn record_snapshot(
         path = dir.join(format!("{ts}-{n}.snap"));
     }
     fs::write(&path, content)?;
+    prune_dir(&dir, SNAPSHOT_RETENTION)?;
     Ok(Snapshot {
         path,
         timestamp_ms: ts,
     })
+}
+
+/// Maximum snapshots kept per file.
+pub const SNAPSHOT_RETENTION: usize = 50;
+
+fn snapshot_sort_key(p: &Path) -> Vec<u128> {
+    p.file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| s.split('-').filter_map(|x| x.parse().ok()).collect())
+        .unwrap_or_default()
+}
+
+fn prune_dir(dir: &Path, keep: usize) -> std::io::Result<()> {
+    let mut snaps: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("snap"))
+        .collect();
+    snaps.sort_by_key(|p| snapshot_sort_key(p));
+    let excess = snaps.len().saturating_sub(keep);
+    for p in snaps.into_iter().take(excess) {
+        let _ = fs::remove_file(p);
+    }
+    Ok(())
 }
 
 pub fn list_snapshots(
@@ -72,19 +97,28 @@ pub fn list_snapshots(
             timestamp_ms: ts,
         });
     }
-    out.sort_by(|a, b| {
-        let ka = a.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        let kb = b.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        let pa: Vec<u128> = ka.split('-').filter_map(|x| x.parse().ok()).collect();
-        let pb: Vec<u128> = kb.split('-').filter_map(|x| x.parse().ok()).collect();
-        pa.cmp(&pb)
-    });
+    out.sort_by_key(|s| snapshot_sort_key(&s.path));
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retention_prunes_oldest() {
+        let base = std::env::temp_dir().join(format!("keel-hist-ret-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let ws = PathBuf::from("/tmp/ws");
+        let file = PathBuf::from("/tmp/ws/a.txt");
+        for i in 0..(SNAPSHOT_RETENTION + 5) {
+            record_snapshot(&base, &ws, &file, format!("v{i}").as_bytes()).unwrap();
+        }
+        let snaps = list_snapshots(&base, &ws, &file).unwrap();
+        assert_eq!(snaps.len(), SNAPSHOT_RETENTION);
+        assert_eq!(fs::read(&snaps[0].path).unwrap(), b"v5");
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn record_and_list() {
         let base = std::env::temp_dir().join(format!("keel-hist-{}", std::process::id()));

@@ -4708,7 +4708,33 @@ impl KeelRoot {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child("Files");
+                .child(
+                    div().flex().flex_row().gap_2().child("Files").child(
+                        div()
+                            .id("hidden-toggle")
+                            .text_color(rgb(0x999999))
+                            .child(format!(
+                                "[hidden: {}]",
+                                if self.filetree.show_hidden {
+                                    "on"
+                                } else {
+                                    "off"
+                                }
+                            ))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                                    let next = !this.filetree.show_hidden;
+                                    let _ = this.filetree.set_show_hidden(next);
+                                    this.status = format!(
+                                        "Hidden files {}",
+                                        if next { "shown" } else { "hidden" }
+                                    );
+                                    cx.notify();
+                                }),
+                            ),
+                    ),
+                );
             if let Some(menu_path) = self.filetree_menu.clone() {
                 let mut menu = div()
                     .p(px(6.0))
