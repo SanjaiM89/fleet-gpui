@@ -4018,7 +4018,27 @@ impl KeelRoot {
             editor_col = editor_col.child(img(img_path.clone()).max_w(px(w)).max_h(px(h)));
         } else {
             let text = self.editor.text.clone();
-            let hl_lines = keel_editor::highlight::highlight(&text, self.editor_path.as_deref());
+            let hl_colors: std::collections::BTreeMap<String, keel_editor::highlight::HColor> =
+                theme
+                    .colors
+                    .iter()
+                    .map(|(k, c)| {
+                        (
+                            k.clone(),
+                            keel_editor::highlight::HColor {
+                                r: c.r,
+                                g: c.g,
+                                b: c.b,
+                                a: c.a,
+                            },
+                        )
+                    })
+                    .collect();
+            let hl_lines = keel_editor::highlight::highlight_with_colors(
+                &text,
+                self.editor_path.as_deref(),
+                &hl_colors,
+            );
             let mut line_start = 0usize;
             let raw_lines: Vec<&str> = text.split('\n').collect();
             let diags: Vec<keel_lsp::Diagnostic> = self
