@@ -164,6 +164,7 @@ struct KeelRoot {
     notifications: NotificationCenter,
     show_notifications: bool,
     notification_selected: usize,
+    show_shortcuts: bool,
     image_path: Option<PathBuf>,
     image_zoom: f32,
     show_markdown_preview: bool,
@@ -2029,6 +2030,12 @@ impl KeelRoot {
             return;
         }
 
+        if self.show_shortcuts && key == "escape" {
+            self.show_shortcuts = false;
+            cx.notify();
+            return;
+        }
+
         if self.show_notifications {
             let all = self.notifications.all().to_vec();
             match key {
@@ -2698,6 +2705,11 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if key == "f1" {
+            self.show_shortcuts = !self.show_shortcuts;
+            cx.notify();
+            return;
+        }
         if ctrl && shift && key.eq_ignore_ascii_case("g") {
             self.show_git_panel = !self.show_git_panel;
             cx.notify();
@@ -2786,7 +2798,7 @@ impl KeelRoot {
             cx.notify();
             return;
         }
-        if ctrl && shift && key.eq_ignore_ascii_case("d") {
+        if alt && shift && key.eq_ignore_ascii_case("down") {
             self.editor.duplicate_line();
             cx.notify();
             return;
@@ -3675,6 +3687,40 @@ impl KeelRoot {
         }
         if self.find_results.is_empty() {
             panel = panel.child("  (no results)");
+        }
+        panel
+    }
+
+    fn render_shortcuts_panel(&self, panel_bg: Rgba) -> impl IntoElement {
+        let lines = [
+            "Keyboard Shortcuts (F1 toggle, Esc close)",
+            "Goto: Ctrl+P files | Ctrl+Shift+P actions | Ctrl+Shift+O symbols | Ctrl+G line",
+            "Find: Ctrl+F in editor | Ctrl+H replace | Ctrl+Shift+F in path",
+            "  find-in-path: Tab query/replace/filter | Alt+C case | Alt+X regex | Alt+R replace all | Ctrl+Enter replace hit",
+            "Edit: Ctrl+S save | Ctrl+Shift+S save as | Ctrl+Z/Y undo/redo | Ctrl+A/C/X/V select/clipboard",
+            "  Tab/Shift+Tab indent | Ctrl+/ comment | Ctrl+Shift+K delete line | Alt+Shift+Down duplicate line",
+            "  Ctrl+Shift+[ / ] fold/unfold | Alt+Up/Down add cursor | Esc clear cursors | PgUp/PgDn scroll",
+            "Tabs: Ctrl+W close | Ctrl+Tab cycle | Alt+Shift+Left/Right reorder",
+            "Panels: Ctrl+L left | Ctrl+R right | Ctrl+B bottom | Ctrl+, settings",
+            "Tools: Ctrl+Shift+T terminal | Ctrl+Shift+R run | Ctrl+Shift+G git | Ctrl+Shift+H history",
+            "  Ctrl+Shift+M markdown preview | Ctrl+Shift+D diff | F8 notifications",
+            "LSP: Alt+H hover | Alt+D definition | Ctrl+Space completion | Alt+Enter code actions",
+            "  Ctrl+Alt+L format | Alt+Shift+F references | F2 rename",
+            "Terminal: PgUp/PgDn sessions | Shift+PgUp/PgDn scrollback | Ctrl+Shift+N/W new/close | Ctrl+Shift+V paste",
+            "Git panel: Tab focus | Enter stage/unstage/commit | s/u/a/d/o/r/l/b/B | 1/2 resolve conflict",
+            "Diff: n/p hunk | v side-by-side | s/u stage/unstage hunk",
+        ];
+        let mut panel = div()
+            .mt(px(12.0))
+            .p(px(12.0))
+            .bg(rgb(((panel_bg.r as u32) << 16)
+                | ((panel_bg.g as u32) << 8)
+                | panel_bg.b as u32))
+            .flex()
+            .flex_col()
+            .gap_1();
+        for l in lines {
+            panel = panel.child(l.to_string());
         }
         panel
     }
@@ -4778,6 +4824,9 @@ impl Render for KeelRoot {
         if self.show_find {
             root = root.child(self.render_find_panel(panel_bg));
         }
+        if self.show_shortcuts {
+            root = root.child(self.render_shortcuts_panel(panel_bg));
+        }
         if self.show_history {
             root = root.child(self.render_history_panel(panel_bg));
         }
@@ -4967,6 +5016,7 @@ fn main() {
                         notifications: NotificationCenter::new(),
                         show_notifications: false,
                         notification_selected: 0,
+                        show_shortcuts: false,
                         image_path: None,
                         image_zoom: 1.0,
                         show_markdown_preview: false,
