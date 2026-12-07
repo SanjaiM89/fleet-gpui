@@ -3266,6 +3266,21 @@ impl KeelRoot {
                     "keel:duplicate-line",
                     "keel:refresh-filetree",
                     "keel:lsp-restart",
+                    "keel:toggle-left-panel",
+                    "keel:toggle-bottom-panel",
+                    "keel:open-settings",
+                    "keel:find",
+                    "keel:find-in-path",
+                    "keel:git-panel",
+                    "keel:terminal",
+                    "keel:run",
+                    "keel:history",
+                    "keel:notifications",
+                    "keel:markdown-preview",
+                    "keel:diff",
+                    "keel:save",
+                    "keel:undo",
+                    "keel:redo",
                 ] {
                     if q.is_empty() || cmd.contains(&q) {
                         results.push(cmd.to_string());
@@ -3376,6 +3391,66 @@ impl KeelRoot {
                     }
                     "keel:lsp-restart" => {
                         self.restart_lsp();
+                    }
+                    "keel:toggle-left-panel" => {
+                        self.layout.toggle_panel("left");
+                        self.save_layout();
+                    }
+                    "keel:toggle-bottom-panel" => {
+                        self.layout.toggle_panel("bottom");
+                        self.save_layout();
+                    }
+                    "keel:open-settings" => {
+                        self.show_settings = true;
+                        self.settings_filter.clear();
+                        self.settings_selected = 0;
+                    }
+                    "keel:find" => {
+                        self.show_editor_find = true;
+                        self.refresh_editor_find();
+                    }
+                    "keel:find-in-path" => {
+                        self.show_find = !self.show_find;
+                        if self.show_find {
+                            self.refresh_find();
+                        }
+                    }
+                    "keel:git-panel" => {
+                        self.show_git_panel = !self.show_git_panel;
+                    }
+                    "keel:terminal" => {
+                        self.show_terminal = !self.show_terminal;
+                        if self.show_terminal {
+                            self.ensure_terminal();
+                        }
+                    }
+                    "keel:run" => {
+                        self.show_run = !self.show_run;
+                    }
+                    "keel:history" => {
+                        self.show_history = !self.show_history;
+                        if self.show_history {
+                            self.refresh_history();
+                        }
+                    }
+                    "keel:notifications" => {
+                        self.show_notifications = !self.show_notifications;
+                    }
+                    "keel:markdown-preview" => {
+                        self.show_markdown_preview = !self.show_markdown_preview;
+                    }
+                    "keel:diff" => {
+                        self.show_diff = !self.show_diff;
+                        self.refresh_diff();
+                    }
+                    "keel:save" => {
+                        self.save_active_file(cx);
+                    }
+                    "keel:undo" => {
+                        self.editor.undo();
+                    }
+                    "keel:redo" => {
+                        self.editor.redo();
                     }
                     "keel:delete-selected" => {
                         if let Some(path) = self.selected_file.clone().or(self.editor_path.clone())
