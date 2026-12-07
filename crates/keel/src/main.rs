@@ -3753,9 +3753,20 @@ impl KeelRoot {
             "Go to {mode} (Esc close, Enter open, type to filter)"
         ));
         panel = panel.child(format!("Query: {}", self.goto_query));
-        for (i, r) in self.goto_results.iter().enumerate() {
+        let start = self.goto_selected.saturating_sub(5);
+        let end = (start + 25).min(self.goto_results.len());
+        if start > 0 {
+            panel = panel.child(format!("  ... {} more above", start));
+        }
+        for (i, r) in self.goto_results.iter().enumerate().take(end).skip(start) {
             let prefix = if i == self.goto_selected { "> " } else { "  " };
             panel = panel.child(format!("{prefix}{r}"));
+        }
+        if end < self.goto_results.len() {
+            panel = panel.child(format!(
+                "  ... {} more below",
+                self.goto_results.len() - end
+            ));
         }
         if self.goto_results.is_empty() {
             panel = panel.child("  (no results)");
@@ -3794,7 +3805,9 @@ impl KeelRoot {
             marker(2),
             self.find_filter
         ));
-        for (i, h) in self.find_results.iter().take(50).enumerate() {
+        let fstart = self.find_selected.saturating_sub(5);
+        let fend = (fstart + 25).min(self.find_results.len());
+        for (i, h) in self.find_results.iter().enumerate().take(fend).skip(fstart) {
             let prefix = if i == self.find_selected { "> " } else { "  " };
             let p = h
                 .path
@@ -3893,7 +3906,9 @@ impl KeelRoot {
             .gap_1()
             .child("Settings (Esc close, Up/Down select, Enter change, type to filter)")
             .child(format!("Filter: {filter}"));
-        for (i, entry) in entries.iter().enumerate() {
+        let sstart = selected.saturating_sub(5);
+        let send = (sstart + 25).min(entries.len());
+        for (i, entry) in entries.iter().enumerate().take(send).skip(sstart) {
             let value = self.current_setting_value(entry);
             let prefix = if i == selected { "> " } else { "  " };
             panel = panel.child(format!(
