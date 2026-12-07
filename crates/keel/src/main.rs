@@ -2089,6 +2089,9 @@ impl KeelRoot {
             return;
         }
         if self.show_lsp_hover && key == "escape" {
+            if let (Some(id), Some(lsp)) = (self.lsp_pending_hover, &self.lsp) {
+                lsp.cancel(id);
+            }
             self.show_lsp_hover = false;
             self.lsp_hover = None;
             self.lsp_pending_hover = None;
@@ -2099,6 +2102,9 @@ impl KeelRoot {
         if self.show_lsp_code_actions {
             match key {
                 "escape" => {
+                    if let (Some(id), Some(lsp)) = (self.lsp_pending_code_actions, &self.lsp) {
+                        lsp.cancel(id);
+                    }
                     self.show_lsp_code_actions = false;
                     self.lsp_code_actions.clear();
                     self.status = "Code actions closed".into();
@@ -2135,6 +2141,9 @@ impl KeelRoot {
         if self.show_lsp_completion {
             match key {
                 "escape" => {
+                    if let (Some(id), Some(lsp)) = (self.lsp_pending_completion, &self.lsp) {
+                        lsp.cancel(id);
+                    }
                     self.show_lsp_completion = false;
                     self.lsp_completions.clear();
                     self.lsp_pending_completion = None;

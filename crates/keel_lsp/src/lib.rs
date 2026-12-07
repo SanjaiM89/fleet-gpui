@@ -118,6 +118,11 @@ impl LspClient {
         self.responses.lock().unwrap().remove(&id)
     }
 
+    /// Ask the server to cancel an in-flight request.
+    pub fn cancel(&self, id: i64) {
+        let _ = self.notify("$/cancelRequest", json!({"id": id}));
+    }
+
     /// Whether the language server process is still running.
     pub fn is_alive(&self) -> bool {
         let mut child = self._child.lock().unwrap();
