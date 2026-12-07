@@ -154,6 +154,7 @@ struct KeelRoot {
     git_status: GitStatus,
     show_diff: bool,
     diff_lines: Vec<keel_diff::DiffLine>,
+    editor_scroll: usize,
     show_find: bool,
     find_query: String,
     find_replace_query: String,
@@ -505,6 +506,17 @@ impl KeelRoot {
             self.history_snapshots = snaps;
         }
     }
+    fn ensure_cursor_visible(&mut self) {
+        const VIEW: usize = 60;
+        let (line, _) = self.cursor_line_col();
+        let line = line as usize;
+        if line < self.editor_scroll {
+            self.editor_scroll = line;
+        } else if line >= self.editor_scroll + VIEW {
+            self.editor_scroll = line + 1 - VIEW;
+        }
+    }
+
     fn cursor_line_col(&self) -> (u32, u32) {
         let c = self.editor.cursor.min(self.editor.text.len());
         let mut line = 0u32;
@@ -1949,6 +1961,12 @@ impl KeelRoot {
                     self.editor.selection_anchor = None;
                 }
             }
+            "pageup" => {
+                self.editor_scroll = self.editor_scroll.saturating_sub(50);
+            }
+            "pagedown" => {
+                self.editor_scroll = self.editor_scroll.saturating_add(50);
+            }
             "home" => {
                 if shift && self.editor.selection_anchor.is_none() {
                     self.editor.selection_anchor = Some(self.editor.cursor);
@@ -2572,6 +2590,7 @@ impl KeelRoot {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
         );
         self.image_path = None;
+        self.editor_scroll = 0;
         let _ = self.filetree.reveal(&path);
         self.selected_file = Some(path.clone());
         if is_image {
@@ -2615,6 +2634,7 @@ impl KeelRoot {
         self.poll_lsp_hover();
         self.poll_lsp_definition(cx);
         self.poll_lsp_completion();
+        self.ensure_cursor_visible();
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
         let status = self.status.clone();
@@ -2676,7 +2696,14 @@ impl KeelRoot {
                 .map(|l| l.diagnostics.lock().unwrap().clone())
                 .unwrap_or_default();
             let sel = self.editor.selection_range();
+            const VIEW_LINES: usize = 60;
+            let first_visible = self.editor_scroll.min(raw_lines.len().saturating_sub(1));
+            let last_visible = (first_visible + VIEW_LINES).min(raw_lines.len());
             for (i, line) in raw_lines.iter().enumerate() {
+                if i < first_visible || i >= last_visible {
+                    line_start += line.len() + 1;
+                    continue;
+                }
                 let line_end = line_start + line.len();
                 let mut row = div().flex().flex_row();
                 let has_diag = diags.iter().any(|d| d.line == i as u32);
@@ -3219,6 +3246,7 @@ fn main() {
                         git_status: GitStatus::default(),
                         show_diff: false,
                         diff_lines: Vec::new(),
+                        editor_scroll: 0,
                         show_find: false,
                         find_query: String::new(),
                         find_replace_query: String::new(),
