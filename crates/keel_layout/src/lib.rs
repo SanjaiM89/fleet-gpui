@@ -215,16 +215,30 @@ pub struct ToolPanel {
     pub visible: bool,
 }
 
+fn default_left_width() -> f32 {
+    280.0
+}
+
+fn default_right_width() -> f32 {
+    220.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceLayout {
     pub editor: LayoutNode,
     pub panels: Vec<ToolPanel>,
+    #[serde(default = "default_left_width")]
+    pub left_width: f32,
+    #[serde(default = "default_right_width")]
+    pub right_width: f32,
 }
 
 impl WorkspaceLayout {
     pub fn new_single_group(group_id: impl Into<String>) -> Self {
         Self {
             editor: LayoutNode::group(group_id),
+            left_width: default_left_width(),
+            right_width: default_right_width(),
             panels: vec![
                 ToolPanel {
                     id: "left".into(),
@@ -299,6 +313,27 @@ impl SessionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_file_round_trip_and_legacy_defaults() {
+        let dir = std::env::temp_dir().join(format!("keel-layout-{}", std::process::id()));
+        let path = dir.join("layout.json");
+        let mut l = WorkspaceLayout::new_single_group("g1");
+        l.left_width = 321.0;
+        l.right_width = 123.0;
+        l.save_to_file(&path).unwrap();
+        let loaded = WorkspaceLayout::load_from_file(&path).unwrap();
+        assert_eq!(loaded, l);
+        // Legacy file without width fields loads with defaults
+        let mut v = serde_json::to_value(&l).unwrap();
+        v.as_object_mut().unwrap().remove("left_width");
+        v.as_object_mut().unwrap().remove("right_width");
+        std::fs::write(&path, serde_json::to_string(&v).unwrap()).unwrap();
+        let legacy = WorkspaceLayout::load_from_file(&path).unwrap();
+        assert_eq!(legacy.left_width, 280.0);
+        assert_eq!(legacy.right_width, 220.0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn session_state_round_trip() {

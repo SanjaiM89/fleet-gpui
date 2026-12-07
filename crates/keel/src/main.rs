@@ -1,8 +1,8 @@
 use gpui::img;
 use gpui::{
     App, Bounds, Context, FocusHandle, InteractiveElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb,
-    size, svg,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, SharedString, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, rgb, size, svg,
 };
 use keel_editor::{EditorBuffer, next_boundary, prev_boundary};
 use keel_filetree::FileTree;
@@ -152,6 +152,7 @@ struct KeelRoot {
     filetree: FileTree,
     selected_file: Option<PathBuf>,
     filetree_menu: Option<PathBuf>,
+    panel_drag: Option<(f32, f32, bool)>,
     editor: EditorBuffer,
     editor_path: Option<PathBuf>,
     show_goto: bool,
@@ -4446,7 +4447,7 @@ impl KeelRoot {
         let mut body = div().flex().flex_row().gap_2().flex_1();
         if left_visible {
             let mut left = div()
-                .w(px(280.0))
+                .w(px(self.layout.left_width))
                 .border_1()
                 .border_color(rgb(0x444444))
                 .p(px(8.0))
@@ -4596,13 +4597,41 @@ impl KeelRoot {
             if rows.is_empty() {
                 left = left.child("(no workspace)");
             }
+            let handle_left = div()
+                .id("split-left")
+                .w(px(4.0))
+                .h_full()
+                .bg(rgb(0x333333))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, _w, _cx| {
+                        this.panel_drag =
+                            Some((f32::from(e.position.x), this.layout.left_width, true));
+                    }),
+                );
             body = body.child(left);
+            body = body.child(handle_left);
         }
         body = body.child(center);
         if right_visible {
+            let handle_right = div()
+                .id("split-right")
+                .w(px(4.0))
+                .h_full()
+                .bg(rgb(0x333333))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, _w, _cx| {
+                        this.panel_drag =
+                            Some((f32::from(e.position.x), this.layout.right_width, false));
+                    }),
+                );
+            body = body.child(handle_right);
+        }
+        if right_visible {
             body = body.child(
                 div()
-                    .w(px(220.0))
+                    .w(px(self.layout.right_width))
                     .border_1()
                     .border_color(rgb(0x444444))
                     .p(px(8.0))
@@ -4744,6 +4773,31 @@ impl Render for KeelRoot {
         root.on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
             this.on_key(event, cx);
         }))
+        .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
+            if let Some((start_x, start_w, is_left)) = this.panel_drag {
+                if event.pressed_button == Some(MouseButton::Left) {
+                    let delta = f32::from(event.position.x) - start_x;
+                    let w = (start_w + delta).clamp(160.0, 700.0);
+                    if is_left {
+                        this.layout.left_width = w;
+                    } else {
+                        this.layout.right_width = w;
+                    }
+                    cx.notify();
+                } else {
+                    this.panel_drag = None;
+                }
+            }
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                if this.panel_drag.take().is_some() {
+                    this.save_layout();
+                    cx.notify();
+                }
+            }),
+        )
     }
 }
 
@@ -4825,6 +4879,7 @@ fn main() {
                         filetree: FileTree::new(),
                         selected_file: None,
                         filetree_menu: None,
+                        panel_drag: None,
                         editor: EditorBuffer::new(String::new()),
                         editor_path: None,
                         show_goto: false,
