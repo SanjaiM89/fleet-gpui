@@ -58,6 +58,35 @@ pub fn hunks(lines: &[DiffLine]) -> Vec<(usize, usize)> {
     out
 }
 
+/// Pair lines for a side-by-side view: `(left, right)` per row.
+pub fn side_by_side(lines: &[DiffLine]) -> Vec<(Option<DiffLine>, Option<DiffLine>)> {
+    let mut rows = Vec::new();
+    let mut removes: Vec<DiffLine> = Vec::new();
+    let mut adds: Vec<DiffLine> = Vec::new();
+    let flush = |removes: &mut Vec<DiffLine>,
+                 adds: &mut Vec<DiffLine>,
+                 rows: &mut Vec<(Option<DiffLine>, Option<DiffLine>)>| {
+        let n = removes.len().max(adds.len());
+        for i in 0..n {
+            rows.push((removes.get(i).cloned(), adds.get(i).cloned()));
+        }
+        removes.clear();
+        adds.clear();
+    };
+    for l in lines {
+        match l.kind {
+            DiffKind::Context => {
+                flush(&mut removes, &mut adds, &mut rows);
+                rows.push((Some(l.clone()), Some(l.clone())));
+            }
+            DiffKind::Remove => removes.push(l.clone()),
+            DiffKind::Add => adds.push(l.clone()),
+        }
+    }
+    flush(&mut removes, &mut adds, &mut rows);
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,5 +104,10 @@ mod tests {
         );
         let hs = hunks(&d);
         assert!(!hs.is_empty());
+        let sbs = side_by_side(&d);
+        assert!(sbs.iter().any(|(l, r)| {
+            l.as_ref().map(|x| x.text.as_str()) == Some("b")
+                && r.as_ref().map(|x| x.text.as_str()) == Some("c")
+        }));
     }
 }

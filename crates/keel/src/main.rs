@@ -166,6 +166,7 @@ struct KeelRoot {
     show_diff: bool,
     diff_lines: Vec<keel_diff::DiffLine>,
     diff_selected_hunk: usize,
+    diff_side_by_side: bool,
     editor_scroll: usize,
     saved_text: String,
     folded_lines: std::collections::HashSet<usize>,
@@ -1427,6 +1428,11 @@ impl KeelRoot {
                 }
                 "p" | "up" => {
                     self.diff_selected_hunk = self.diff_selected_hunk.saturating_sub(1);
+                    cx.notify();
+                    return;
+                }
+                "s" => {
+                    self.diff_side_by_side = !self.diff_side_by_side;
                     cx.notify();
                     return;
                 }
@@ -3424,23 +3430,53 @@ impl KeelRoot {
                 let hs = keel_diff::hunks(&self.diff_lines);
                 let sel = self.diff_selected_hunk.min(hs.len().saturating_sub(1));
                 panel = panel.child(format!(
-                    "Diff ({} lines, {} hunks, n/p navigate, Esc close)",
+                    "Diff ({} lines, {} hunks, n/p navigate, s side-by-side, Esc close)",
                     self.diff_lines.len(),
                     hs.len()
                 ));
-                for (i, l) in self.diff_lines.iter().take(400).enumerate() {
-                    let (prefix, color) = match l.kind {
-                        keel_diff::DiffKind::Add => ("+", rgb(0x4caf50)),
-                        keel_diff::DiffKind::Remove => ("-", rgb(0xef5350)),
-                        keel_diff::DiffKind::Context => (" ", rgb(0xcccccc)),
-                    };
-                    let in_sel = hs.get(sel).map(|(s, e)| i >= *s && i < *e).unwrap_or(false);
-                    let marker = if in_sel { ">" } else { " " };
-                    panel = panel.child(
-                        div()
-                            .text_color(color)
-                            .child(format!("{marker}{prefix}{}", l.text)),
-                    );
+                if self.diff_side_by_side {
+                    for (left, right) in keel_diff::side_by_side(&self.diff_lines).iter().take(300)
+                    {
+                        let lc = left
+                            .as_ref()
+                            .map(|l| match l.kind {
+                                keel_diff::DiffKind::Remove => rgb(0xef5350),
+                                _ => rgb(0xcccccc),
+                            })
+                            .unwrap_or(rgb(0x777777));
+                        let rc = right
+                            .as_ref()
+                            .map(|l| match l.kind {
+                                keel_diff::DiffKind::Add => rgb(0x4caf50),
+                                _ => rgb(0xcccccc),
+                            })
+                            .unwrap_or(rgb(0x777777));
+                        let lt = left.as_ref().map(|l| l.text.clone()).unwrap_or_default();
+                        let rt = right.as_ref().map(|l| l.text.clone()).unwrap_or_default();
+                        panel = panel.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap_2()
+                                .child(div().flex_1().text_color(lc).child(lt))
+                                .child(div().flex_1().text_color(rc).child(rt)),
+                        );
+                    }
+                } else {
+                    for (i, l) in self.diff_lines.iter().take(400).enumerate() {
+                        let (prefix, color) = match l.kind {
+                            keel_diff::DiffKind::Add => ("+", rgb(0x4caf50)),
+                            keel_diff::DiffKind::Remove => ("-", rgb(0xef5350)),
+                            keel_diff::DiffKind::Context => (" ", rgb(0xcccccc)),
+                        };
+                        let in_sel = hs.get(sel).map(|(s, e)| i >= *s && i < *e).unwrap_or(false);
+                        let marker = if in_sel { ">" } else { " " };
+                        panel = panel.child(
+                            div()
+                                .text_color(color)
+                                .child(format!("{marker}{prefix}{}", l.text)),
+                        );
+                    }
                 }
             } else {
                 let diags: Vec<keel_lsp::Diagnostic> = self
@@ -3775,6 +3811,7 @@ fn main() {
                         show_diff: false,
                         diff_lines: Vec::new(),
                         diff_selected_hunk: 0,
+                        diff_side_by_side: false,
                         editor_scroll: 0,
                         saved_text: String::new(),
                         folded_lines: std::collections::HashSet::new(),
