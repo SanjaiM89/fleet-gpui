@@ -3032,6 +3032,11 @@ impl KeelRoot {
                 .map(|l| l.diagnostics.lock().unwrap().clone())
                 .unwrap_or_default();
             let sel = self.editor.selection_range();
+            let show_line_numbers = self
+                .settings
+                .get("editor.lineNumbers")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             const VIEW_LINES: usize = 60;
             let first_visible = self.editor_scroll.min(raw_lines.len().saturating_sub(1));
             let last_visible = (first_visible + VIEW_LINES).min(raw_lines.len());
@@ -3043,12 +3048,14 @@ impl KeelRoot {
                 let line_end = line_start + line.len();
                 let mut row = div().flex().flex_row();
                 let has_diag = diags.iter().any(|d| d.line == i as u32);
-                let ln_label = if has_diag {
-                    format!("{:>4}! ", i + 1)
-                } else {
-                    format!("{:>4}  ", i + 1)
-                };
-                row = row.child(ln_label);
+                if show_line_numbers {
+                    let ln_label = if has_diag {
+                        format!("{:>4}! ", i + 1)
+                    } else {
+                        format!("{:>4}  ", i + 1)
+                    };
+                    row = row.child(ln_label);
+                }
                 let spans = hl_lines.get(i).cloned().unwrap_or_default();
                 let cursor_in_line = cursor >= line_start && cursor <= line_end;
                 let mut col_off = 0usize;
