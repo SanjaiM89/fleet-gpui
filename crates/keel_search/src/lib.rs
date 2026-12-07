@@ -60,10 +60,57 @@ pub fn search_in_path(
     hits
 }
 
+/// Subsequence fuzzy match with a simple relevance score.
+/// Returns `None` when `query` is not a subsequence of `candidate`.
+pub fn fuzzy_match(query: &str, candidate: &str) -> Option<i32> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let q: Vec<char> = query.to_lowercase().chars().collect();
+    let c: Vec<char> = candidate.to_lowercase().chars().collect();
+    let mut qi = 0usize;
+    let mut score = 0i32;
+    let mut last: Option<usize> = None;
+    for (i, ch) in c.iter().enumerate() {
+        if qi < q.len() && *ch == q[qi] {
+            if let Some(l) = last
+                && i == l + 1
+            {
+                score += 5;
+            } else {
+                score += 1;
+            }
+            let boundary = i == 0
+                || c[i - 1] == '/'
+                || c[i - 1] == '_'
+                || c[i - 1] == '-'
+                || c[i - 1] == '.'
+                || c[i - 1].is_whitespace();
+            if boundary {
+                score += 3;
+            }
+            last = Some(i);
+            qi += 1;
+        }
+    }
+    if qi == q.len() { Some(score) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+    #[test]
+    fn fuzzy_matching() {
+        assert!(super::fuzzy_match("mn", "main.rs").is_some());
+        assert!(super::fuzzy_match("", "anything").is_some());
+        assert!(super::fuzzy_match("zz", "main.rs").is_none());
+        let exact = super::fuzzy_match("main", "main.rs").unwrap();
+        let scattered = super::fuzzy_match("main", "m_a_i_n_long_name.rs").unwrap();
+        assert!(exact >= scattered);
+        assert!(super::fuzzy_match("FT", "file_tree.rs").is_some());
+    }
+
     #[test]
     fn finds_text() {
         let dir = std::env::temp_dir().join(format!("keel-search-{}", std::process::id()));

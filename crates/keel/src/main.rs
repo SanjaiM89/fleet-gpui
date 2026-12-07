@@ -151,6 +151,7 @@ struct KeelRoot {
     next_tab: usize,
     filetree: FileTree,
     selected_file: Option<PathBuf>,
+    recent_files: Vec<PathBuf>,
     filetree_menu: Option<PathBuf>,
     panel_drag: Option<(f32, f32, bool)>,
     editor: EditorBuffer,
@@ -3250,6 +3251,12 @@ impl KeelRoot {
                 if !line_q.is_empty() && line_q.chars().all(|c| c.is_ascii_digit()) {
                     results.push(format!("line:{line_q}"));
                 }
+                let mut scored: Vec<(i32, String)> = Vec::new();
+                if q.is_empty() {
+                    for r in &self.recent_files {
+                        scored.push((1000, r.to_string_lossy().to_string()));
+                    }
+                }
                 if let Some(ws) = &self.workspace {
                     let mut files = Vec::new();
                     collect_files(&ws.root, &mut files, 0);
@@ -3259,19 +3266,26 @@ impl KeelRoot {
                             .unwrap_or(&f)
                             .to_string_lossy()
                             .to_string();
-                        if q.is_empty() || rel.to_lowercase().contains(&q) {
-                            results.push(rel);
+                        if let Some(score) = keel_search::fuzzy_match(&q, &rel) {
+                            scored.push((score, rel));
                         }
-                        if results.len() >= 50 {
-                            break;
-                        }
+                    }
+                }
+                scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())));
+                let mut seen = std::collections::HashSet::new();
+                for (_, rel) in scored {
+                    if seen.insert(rel.clone()) {
+                        results.push(rel);
+                    }
+                    if results.len() >= 50 {
+                        break;
                     }
                 }
             }
             GotoMode::Symbol => {
                 for (name, line, _) in &self.lsp_symbols {
                     let entry = format!("{name}:{}:{}", line + 1, 0);
-                    if q.is_empty() || name.to_lowercase().contains(&q) {
+                    if keel_search::fuzzy_match(&q, name).is_some() {
                         results.push(entry);
                     }
                 }
@@ -3842,6 +3856,9 @@ impl KeelRoot {
         self.folded_lines.clear();
         let _ = self.filetree.reveal(&path);
         self.selected_file = Some(path.clone());
+        self.recent_files.retain(|p| p != &path);
+        self.recent_files.insert(0, path.clone());
+        self.recent_files.truncate(20);
         if is_image {
             self.editor = EditorBuffer::new(String::new());
             self.editor_path = Some(path.clone());
@@ -4918,6 +4935,7 @@ fn main() {
                         next_tab: 1,
                         filetree: FileTree::new(),
                         selected_file: None,
+                        recent_files: Vec::new(),
                         filetree_menu: None,
                         panel_drag: None,
                         editor: EditorBuffer::new(String::new()),
