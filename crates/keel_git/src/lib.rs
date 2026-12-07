@@ -193,6 +193,68 @@ pub fn mark_resolved(dir: &Path, path: &str) -> Result<(), String> {
     }
 }
 
+/// Split a unified diff into (file header, hunk texts including `@@` line).
+pub fn split_patch(patch: &str) -> (String, Vec<String>) {
+    let mut header = String::new();
+    let mut hunks: Vec<String> = Vec::new();
+    for line in patch.lines() {
+        if line.starts_with("@@") {
+            hunks.push(format!("{line}\n"));
+        } else if let Some(h) = hunks.last_mut() {
+            h.push_str(line);
+            h.push('\n');
+        } else {
+            header.push_str(line);
+            header.push('\n');
+        }
+    }
+    (header, hunks)
+}
+
+/// Apply a patch (header + one or more hunks) to the index or worktree.
+pub fn apply_patch(
+    dir: &Path,
+    header: &str,
+    hunk: &str,
+    cached: bool,
+    reverse: bool,
+) -> Result<(), String> {
+    let mut patch = String::new();
+    patch.push_str(header);
+    patch.push_str(hunk);
+    if !patch.ends_with('\n') {
+        patch.push('\n');
+    }
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).arg("apply");
+    if cached {
+        cmd.arg("--cached");
+    }
+    if reverse {
+        cmd.arg("-R");
+    }
+    cmd.arg("--whitespace=nowarn").arg("-");
+    let mut child = cmd
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    {
+        use std::io::Write;
+        let stdin = child.stdin.as_mut().ok_or("no stdin")?;
+        stdin
+            .write_all(patch.as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub fn checkout(dir: &Path, branch: &str) -> Result<(), String> {
     let out = Command::new("git")
         .arg("-C")
@@ -324,6 +386,41 @@ mod tests {
         let log = log_head(&dir, 10);
         assert!(!log.is_empty());
         assert!(log[0].contains("init"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn split_and_apply_hunk() {
+        let dir = std::env::temp_dir().join(format!("keel-git-hunk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-b", "main"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        let original: Vec<String> = (1..=20).map(|i| format!("line {i}")).collect();
+        fs::write(dir.join("a.txt"), original.join("\n") + "\n").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "init"]);
+        let mut changed = original.clone();
+        changed[1] = "changed 2".to_string();
+        changed[17] = "changed 18".to_string();
+        fs::write(dir.join("a.txt"), changed.join("\n") + "\n").unwrap();
+        let patch = {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["diff", "--no-color", "--", "a.txt"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        let (header, hunks) = split_patch(&patch);
+        assert_eq!(hunks.len(), 2);
+        apply_patch(&dir, &header, &hunks[0], true, false).unwrap();
+        let st = status(&dir);
+        let e = st.entries.iter().find(|e| e.path == "a.txt").unwrap();
+        assert_eq!(e.x, 'M');
+        assert_eq!(e.y, 'M');
         let _ = fs::remove_dir_all(&dir);
     }
 

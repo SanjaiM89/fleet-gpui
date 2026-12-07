@@ -34,7 +34,7 @@
 | P4.12 | DONE | ab8526ca27f303e473743f7ca91ca1089423f8f9 | 2/2 (keel_filetree) | `cargo test -p keel_filetree` 2 passed; workspace gates green; action panel commands for new file/folder/rename/delete + file-op prompt, 2026-12-02 | yes | foundation: basic ops via action panel; no context menu, no drag-drop, no confirmations/trash |
 | P4.13 | DONE | c73606de641d50475aa98399a2dd68fdf52d11ff | 0/0 | workspace gates green; Ctrl+H find/replace bar with Tab switch, Enter replace+next, 2026-12-02 | yes | foundation: single replace flow, no replace-all, case-insensitive ASCII-byte matching limitation |
 | P4.14 | DONE | ad6f4cd0699d65288fd8071fe453ec976e26fcb0 | 3/3 (keel_layout) | `cargo test -p keel_layout` 3 passed; workspace gates green; layout+session save/load to config dir, restore open tabs/cursor/scroll per workspace, 2026-12-02 | yes | foundation: layout + per-workspace session restore (tabs/cursor/scroll); no split-layout session restore |
-| P4.15 | DONE | 9f0b96a | 3/3 (keel_git) | `cargo test -p keel_git` 3 passed; workspace fmt/clippy/test green, 2026-12-03 | yes | foundation: stage/unstage/stage-all, commit, d=diff, o=open, r=refresh, l=log, b=branches, B=blame, conflict accept ours/theirs, branch list + checkout; still missing hunk staging |
+| P4.15 | DONE | 9f0b96a | 3/3 (keel_git) | `cargo test -p keel_git` 3 passed; workspace fmt/clippy/test green, 2026-12-03 | yes | foundation: stage/unstage/stage-all, commit, d=diff, o=open, r=refresh, l=log, b=branches, B=blame, conflict accept ours/theirs, branch list + checkout, hunk stage/unstage from diff view |
 
 ## Not yet audited / incomplete card ranges
 

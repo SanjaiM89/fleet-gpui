@@ -227,6 +227,10 @@ struct KeelRoot {
     git_branch_mode: bool,
     git_branch_selected: usize,
     git_branches: Vec<String>,
+    git_diff_patch: Option<String>,
+    git_diff_path: Option<String>,
+    git_diff_staged: bool,
+    git_diff_hunk_offsets: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1327,6 +1331,111 @@ impl KeelRoot {
         self.show_lsp_code_actions = true;
     }
 
+    fn open_git_diff(&mut self, path: &str, staged: bool) {
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else {
+            return;
+        };
+        let mut raw = keel_git::diff_file(&root, path, staged);
+        if raw.is_empty() && !staged {
+            raw = keel_git::diff_file(&root, path, false);
+        }
+        if raw.is_empty() {
+            raw = std::fs::read_to_string(root.join(path))
+                .unwrap_or_default()
+                .lines()
+                .map(|l| format!("+{l}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        let is_patch = raw.lines().any(|l| l.starts_with("@@"));
+        self.diff_lines = raw
+            .lines()
+            .map(|line| {
+                let kind = if line.starts_with('+') && !line.starts_with("+++") {
+                    keel_diff::DiffKind::Add
+                } else if line.starts_with('-') && !line.starts_with("---") {
+                    keel_diff::DiffKind::Remove
+                } else {
+                    keel_diff::DiffKind::Context
+                };
+                keel_diff::DiffLine {
+                    kind,
+                    text: line.to_string(),
+                }
+            })
+            .collect();
+        self.git_diff_hunk_offsets.clear();
+        if is_patch {
+            let mut idx = 0usize;
+            let mut start: Option<usize> = None;
+            for line in raw.lines() {
+                if line.starts_with("@@") {
+                    if let Some(st) = start {
+                        self.git_diff_hunk_offsets.push((st, idx));
+                    }
+                    start = Some(idx);
+                }
+                idx += 1;
+            }
+            if let Some(st) = start {
+                self.git_diff_hunk_offsets.push((st, idx));
+            }
+        }
+        self.git_diff_patch = if is_patch { Some(raw) } else { None };
+        self.git_diff_path = Some(path.to_string());
+        self.git_diff_staged = staged;
+        self.diff_selected_hunk = 0;
+        self.show_diff = true;
+        self.show_git_panel = false;
+        if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
+            p.visible = true;
+        }
+        self.status = format!("Diff: {path}");
+    }
+
+    fn stage_selected_hunk(&mut self, unstage: bool) {
+        let Some(patch) = self.git_diff_patch.clone() else {
+            self.status = "No git patch for this diff".into();
+            return;
+        };
+        let Some(path) = self.git_diff_path.clone() else {
+            return;
+        };
+        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else {
+            return;
+        };
+        if patch.lines().count() != self.diff_lines.len() {
+            self.status = "Diff changed; reopen the diff".into();
+            return;
+        }
+        if unstage && !self.git_diff_staged {
+            self.status = "Diff is unstaged".into();
+            return;
+        }
+        if !unstage && self.git_diff_staged {
+            self.status = "Diff is staged; press u to unstage".into();
+            return;
+        }
+        let (header, hunks) = keel_git::split_patch(&patch);
+        if hunks.is_empty() {
+            self.status = "No hunks".into();
+            return;
+        }
+        let sel = self.diff_selected_hunk.min(hunks.len() - 1);
+        match keel_git::apply_patch(&root, &header, &hunks[sel], true, unstage) {
+            Ok(()) => {
+                self.refresh_git_status();
+                self.open_git_diff(&path, self.git_diff_staged);
+                self.status = if unstage {
+                    "Unstaged hunk".into()
+                } else {
+                    "Staged hunk".into()
+                };
+            }
+            Err(e) => self.status = format!("Hunk apply failed: {e}"),
+        }
+    }
+
     fn refresh_diff(&mut self) {
         self.diff_lines.clear();
         let Some(path) = self.editor_path.clone() else {
@@ -1790,17 +1899,22 @@ impl KeelRoot {
         }
 
         if self.show_diff && !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt {
-            let hs = keel_diff::hunks(&self.diff_lines);
+            let hunk_count = if self.git_diff_hunk_offsets.is_empty() {
+                keel_diff::hunks(&self.diff_lines).len()
+            } else {
+                self.git_diff_hunk_offsets.len()
+            };
             match key {
                 "escape" => {
                     self.show_diff = false;
+                    self.git_diff_patch = None;
                     self.status = "Diff closed".into();
                     cx.notify();
                     return;
                 }
                 "n" | "down" => {
-                    if !hs.is_empty() {
-                        self.diff_selected_hunk = (self.diff_selected_hunk + 1).min(hs.len() - 1);
+                    if hunk_count > 0 {
+                        self.diff_selected_hunk = (self.diff_selected_hunk + 1).min(hunk_count - 1);
                     }
                     cx.notify();
                     return;
@@ -1810,8 +1924,18 @@ impl KeelRoot {
                     cx.notify();
                     return;
                 }
-                "s" => {
+                "v" => {
                     self.diff_side_by_side = !self.diff_side_by_side;
+                    cx.notify();
+                    return;
+                }
+                "s" => {
+                    self.stage_selected_hunk(false);
+                    cx.notify();
+                    return;
+                }
+                "u" => {
+                    self.stage_selected_hunk(true);
                     cx.notify();
                     return;
                 }
@@ -2189,50 +2313,10 @@ impl KeelRoot {
                                 self.status = "Staged all".into();
                             }
                         } else if key.eq_ignore_ascii_case("d")
-                            && let (Some(ws), Some(entry)) =
-                                (&self.workspace, git_entries.get(self.git_panel_selected))
+                            && let Some(entry) = git_entries.get(self.git_panel_selected).cloned()
                         {
                             let staged = entry.x != ' ' && entry.x != '?';
-                            let raw = if entry.x == '?' {
-                                std::fs::read_to_string(ws.root.join(&entry.path))
-                                    .unwrap_or_default()
-                                    .lines()
-                                    .map(|l| format!("+{l}"))
-                                    .collect::<Vec<_>>()
-                                    .join("\n")
-                            } else {
-                                keel_git::diff_file(&ws.root, &entry.path, staged)
-                            };
-                            let raw = if raw.is_empty() && !staged {
-                                keel_git::diff_file(&ws.root, &entry.path, false)
-                            } else {
-                                raw
-                            };
-                            self.diff_lines = raw
-                                .lines()
-                                .map(|line| {
-                                    let kind = if line.starts_with('+') && !line.starts_with("+++")
-                                    {
-                                        keel_diff::DiffKind::Add
-                                    } else if line.starts_with('-') && !line.starts_with("---") {
-                                        keel_diff::DiffKind::Remove
-                                    } else {
-                                        keel_diff::DiffKind::Context
-                                    };
-                                    keel_diff::DiffLine {
-                                        kind,
-                                        text: line.to_string(),
-                                    }
-                                })
-                                .collect();
-                            self.show_diff = true;
-                            self.show_git_panel = false;
-                            if let Some(p) =
-                                self.layout.panels.iter_mut().find(|p| p.id == "bottom")
-                            {
-                                p.visible = true;
-                            }
-                            self.status = format!("Diff: {}", entry.path);
+                            self.open_git_diff(&entry.path, staged);
                         } else if key.eq_ignore_ascii_case("o")
                             && let (Some(ws), Some(entry)) =
                                 (&self.workspace, git_entries.get(self.git_panel_selected))
@@ -4025,12 +4109,25 @@ impl KeelRoot {
                     panel = panel.child(format!("{marker}{title}"));
                 }
             } else if self.show_diff {
-                let hs = keel_diff::hunks(&self.diff_lines);
-                let sel = self.diff_selected_hunk.min(hs.len().saturating_sub(1));
+                let spans = if self.git_diff_hunk_offsets.is_empty() {
+                    keel_diff::hunks(&self.diff_lines)
+                } else {
+                    self.git_diff_hunk_offsets.clone()
+                };
+                let sel = self.diff_selected_hunk.min(spans.len().saturating_sub(1));
+                let git_ops = if self.git_diff_patch.is_some() {
+                    if self.git_diff_staged {
+                        ", s/u hunks (u unstages)"
+                    } else {
+                        ", s/u hunks (s stages)"
+                    }
+                } else {
+                    ""
+                };
                 panel = panel.child(format!(
-                    "Diff ({} lines, {} hunks, n/p navigate, s side-by-side, Esc close)",
+                    "Diff ({} lines, {} hunks, n/p navigate, v side-by-side{git_ops}, Esc close)",
                     self.diff_lines.len(),
-                    hs.len()
+                    spans.len()
                 ));
                 if self.diff_side_by_side {
                     for (left, right) in keel_diff::side_by_side(&self.diff_lines).iter().take(300)
@@ -4067,7 +4164,10 @@ impl KeelRoot {
                             keel_diff::DiffKind::Remove => ("-", rgb(0xef5350)),
                             keel_diff::DiffKind::Context => (" ", rgb(0xcccccc)),
                         };
-                        let in_sel = hs.get(sel).map(|(s, e)| i >= *s && i < *e).unwrap_or(false);
+                        let in_sel = spans
+                            .get(sel)
+                            .map(|(s, e)| i >= *s && i < *e)
+                            .unwrap_or(false);
                         let marker = if in_sel { ">" } else { " " };
                         panel = panel.child(
                             div()
@@ -4470,6 +4570,10 @@ fn main() {
                         git_branch_mode: false,
                         git_branch_selected: 0,
                         git_branches: Vec::new(),
+                        git_diff_patch: None,
+                        git_diff_path: None,
+                        git_diff_staged: false,
+                        git_diff_hunk_offsets: Vec::new(),
                     };
                     root.refresh_git_status();
                     root.start_fs_poll(cx);
