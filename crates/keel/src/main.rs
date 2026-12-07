@@ -3200,20 +3200,33 @@ impl KeelRoot {
                 ));
             } else if self.show_terminal {
                 panel = panel.child("Terminal (Ctrl+Shift+T toggle, Esc close)");
-                let out = self
+                let raw = self
                     .terminal
                     .as_ref()
-                    .map(|t| t.snapshot_plain())
+                    .map(|t| t.snapshot())
                     .unwrap_or_default();
-                for line in out
-                    .lines()
+                let parsed = keel_terminal::parse_ansi(&raw);
+                for line in parsed
+                    .iter()
                     .rev()
                     .take(200)
                     .collect::<Vec<_>>()
                     .into_iter()
                     .rev()
                 {
-                    panel = panel.child(line.to_string());
+                    let mut row = div().flex().flex_row();
+                    for span in line {
+                        let mut d = div().child(span.text.clone());
+                        if let Some((r, g, b)) = span.style.fg {
+                            d = d
+                                .text_color(rgb(((r as u32) << 16) | ((g as u32) << 8) | b as u32));
+                        }
+                        if span.style.bold {
+                            d = d.font_weight(gpui::FontWeight::BOLD);
+                        }
+                        row = row.child(d);
+                    }
+                    panel = panel.child(row);
                 }
             } else if self.show_run {
                 let (st, out) = self.run_manager.snapshot();
