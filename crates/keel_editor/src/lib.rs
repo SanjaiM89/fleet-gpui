@@ -441,11 +441,13 @@ pub fn offset_at(text: &str, line: usize, character: usize) -> usize {
         .map(|i| off + i)
         .unwrap_or(text.len());
     let mut pos = off;
-    for (col, ch) in text[off..line_end].chars().enumerate() {
-        if col >= character {
+    let mut units = 0usize;
+    for ch in text[off..line_end].chars() {
+        if units >= character {
             break;
         }
         pos += ch.len_utf8();
+        units += ch.len_utf16();
     }
     pos.min(text.len())
 }
@@ -603,6 +605,10 @@ mod tests {
         assert_eq!(offset_at(t, 1, 1), 4);
         assert_eq!(offset_at(t, 2, 2), t.len());
         assert_eq!(offset_at(t, 9, 9), t.len());
+        // astral char counts as 2 UTF-16 units
+        let t2 = "a\u{1F600}b";
+        assert_eq!(offset_at(t2, 0, 1), 1);
+        assert_eq!(offset_at(t2, 0, 3), 5);
     }
 
     #[test]

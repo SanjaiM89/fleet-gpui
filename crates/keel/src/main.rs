@@ -199,6 +199,9 @@ struct KeelRoot {
     lsp_pending_format: Option<i64>,
     lsp_pending_references: Option<i64>,
     lsp_references: Vec<String>,
+    lsp_pending_rename: Option<i64>,
+    show_rename: bool,
+    rename_input: String,
     show_lsp_completion: bool,
     show_lsp_hover: bool,
     show_history: bool,
@@ -692,7 +695,7 @@ impl KeelRoot {
                 line += 1;
                 col = 0;
             } else {
-                col += 1;
+                col += ch.len_utf16() as u32;
             }
         }
         (line, col)
@@ -1039,6 +1042,141 @@ impl KeelRoot {
             p.visible = true;
         }
         self.status = format!("References: {}", self.lsp_references.len());
+    }
+
+    fn apply_workspace_edit(&mut self, edit: &serde_json::Value) -> usize {
+        use std::collections::BTreeMap;
+        type RawEdit = (usize, usize, usize, usize, String);
+        let mut raw: BTreeMap<String, Vec<RawEdit>> = BTreeMap::new();
+        let mut push_edits = |uri: &str, arr: &Vec<serde_json::Value>| {
+            let entry = raw.entry(uri.to_string()).or_default();
+            for e in arr {
+                let sl = e
+                    .pointer("/range/start/line")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let sc = e
+                    .pointer("/range/start/character")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let el = e
+                    .pointer("/range/end/line")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let ec = e
+                    .pointer("/range/end/character")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let t = e
+                    .get("newText")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                entry.push((sl, sc, el, ec, t));
+            }
+        };
+        if let Some(changes) = edit.get("changes").and_then(|v| v.as_object()) {
+            for (uri, edits) in changes {
+                if let Some(arr) = edits.as_array() {
+                    push_edits(uri, arr);
+                }
+            }
+        }
+        if let Some(docs) = edit.get("documentChanges").and_then(|v| v.as_array()) {
+            for d in docs {
+                let Some(uri) = d.pointer("/textDocument/uri").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                if let Some(arr) = d.get("edits").and_then(|v| v.as_array()) {
+                    push_edits(uri, arr);
+                }
+            }
+        }
+        let mut count = 0usize;
+        for (uri, edits) in raw {
+            let path = std::path::PathBuf::from(uri.strip_prefix("file://").unwrap_or(&uri));
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let mut byte_edits: Vec<(usize, usize, String)> = edits
+                .into_iter()
+                .map(|(sl, sc, el, ec, t)| {
+                    (
+                        keel_editor::offset_at(&text, sl, sc),
+                        keel_editor::offset_at(&text, el, ec),
+                        t,
+                    )
+                })
+                .collect();
+            byte_edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+            let mut new_text = text;
+            for (s0, e0, t) in byte_edits {
+                if s0 <= e0 && e0 <= new_text.len() {
+                    new_text.replace_range(s0..e0, &t);
+                    count += 1;
+                }
+            }
+            let _ = std::fs::write(&path, &new_text);
+            if self.editor_path.as_ref() == Some(&path) {
+                self.editor.text = new_text;
+                self.editor.cursor = self.editor.cursor.min(self.editor.text.len());
+                self.editor.selection_anchor = None;
+            }
+        }
+        self.refresh_diff();
+        count
+    }
+
+    fn request_lsp_rename(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for rename".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        let (line, character) = self.cursor_line_col();
+        let new_name = self.rename_input.clone();
+        if new_name.trim().is_empty() {
+            self.status = "Rename: empty name".into();
+            return;
+        }
+        match lsp.rename(&uri, line, character, &new_name) {
+            Ok(id) => {
+                self.lsp_pending_rename = Some(id);
+                self.status = "Rename requested".into();
+            }
+            Err(e) => self.status = format!("Rename failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_rename(&mut self) {
+        let Some(id) = self.lsp_pending_rename else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_rename = None;
+        if resp.get("error").is_some() {
+            self.status = "Rename error from server".into();
+            return;
+        }
+        let Some(result) = resp.get("result") else {
+            self.status = "Rename: no edit".into();
+            return;
+        };
+        if result.is_null() {
+            self.status = "Rename: no edit".into();
+            return;
+        }
+        let n = self.apply_workspace_edit(result);
+        self.status = format!("Rename applied: {n} edits");
     }
 
     fn refresh_diff(&mut self) {
@@ -1453,6 +1591,34 @@ impl KeelRoot {
                             self.refresh_editor_find();
                             self.jump_editor_find();
                         }
+                    }
+                }
+            }
+            cx.notify();
+            return;
+        }
+
+        if self.show_rename {
+            match key {
+                "escape" => {
+                    self.show_rename = false;
+                    self.status = "Rename cancelled".into();
+                }
+                "enter" => {
+                    self.show_rename = false;
+                    self.request_lsp_rename();
+                }
+                "backspace" => {
+                    self.rename_input.pop();
+                }
+                _ => {
+                    if key_char.len() == 1 {
+                        let c = key_char.chars().next().unwrap();
+                        if !c.is_control() {
+                            self.rename_input.push(c);
+                        }
+                    } else if key == "space" {
+                        self.rename_input.push(' ');
                     }
                 }
             }
@@ -2190,6 +2356,13 @@ impl KeelRoot {
         }
         if event.keystroke.modifiers.alt && shift && key.eq_ignore_ascii_case("f") {
             self.request_lsp_references();
+            cx.notify();
+            return;
+        }
+        if key == "f2" {
+            self.show_rename = true;
+            self.rename_input.clear();
+            self.status = "Rename: type new name, Enter apply, Esc cancel".into();
             cx.notify();
             return;
         }
@@ -3142,6 +3315,7 @@ impl KeelRoot {
         self.poll_lsp_completion();
         self.poll_lsp_format();
         self.poll_lsp_references();
+        self.poll_lsp_rename();
         self.ensure_cursor_visible();
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
@@ -3426,6 +3600,7 @@ impl KeelRoot {
 
         if bottom_visible
             || self.show_diff
+            || self.show_rename
             || self.show_lsp_hover
             || self.show_lsp_completion
             || self.show_run
@@ -3528,6 +3703,11 @@ impl KeelRoot {
                 {
                     panel = panel.child(line.to_string());
                 }
+            } else if self.show_rename {
+                panel = panel.child(format!(
+                    "Rename: {}_  (Enter apply, Esc cancel)",
+                    self.rename_input
+                ));
             } else if self.show_diff {
                 let hs = keel_diff::hunks(&self.diff_lines);
                 let sel = self.diff_selected_hunk.min(hs.len().saturating_sub(1));
@@ -3946,6 +4126,9 @@ fn main() {
                         lsp_pending_format: None,
                         lsp_pending_references: None,
                         lsp_references: Vec::new(),
+                        lsp_pending_rename: None,
+                        show_rename: false,
+                        rename_input: String::new(),
                         show_lsp_completion: false,
                         show_lsp_hover: false,
                         show_history: false,
