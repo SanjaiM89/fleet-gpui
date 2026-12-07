@@ -1992,6 +1992,21 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("up") {
+            self.editor.add_cursor_above();
+            cx.notify();
+            return;
+        }
+        if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("down") {
+            self.editor.add_cursor_below();
+            cx.notify();
+            return;
+        }
+        if key == "escape" && !self.editor.extra_cursors.is_empty() {
+            self.editor.clear_extra_cursors();
+            cx.notify();
+            return;
+        }
         if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("h") {
             self.request_lsp_hover();
             self.show_lsp_hover = true;
@@ -2227,7 +2242,7 @@ impl KeelRoot {
                     self.editor.selection_anchor = Some(left);
                     self.editor.insert("");
                 } else {
-                    self.editor.backspace_pair();
+                    self.editor.backspace_multi();
                 }
             }
             "delete" => {
@@ -2239,7 +2254,13 @@ impl KeelRoot {
                     self.editor.delete();
                 }
             }
-            "enter" => self.editor.newline_auto_indent(),
+            "enter" => {
+                if self.editor.extra_cursors.is_empty() {
+                    self.editor.newline_auto_indent();
+                } else {
+                    self.editor.insert_multi("\n");
+                }
+            }
             "left" => {
                 if shift && self.editor.selection_anchor.is_none() {
                     self.editor.selection_anchor = Some(self.editor.cursor);
@@ -2379,7 +2400,13 @@ impl KeelRoot {
                 if !ctrl && !alt && key_char.len() == 1 {
                     let c = key_char.chars().next().unwrap();
                     if !c.is_control() {
-                        self.editor.type_char(c);
+                        if self.editor.extra_cursors.is_empty() {
+                            self.editor.type_char(c);
+                        } else {
+                            let mut buf = [0u8; 4];
+                            let str_c = c.encode_utf8(&mut buf).to_string();
+                            self.editor.insert_multi(&str_c);
+                        }
                     }
                 } else {
                     return;
@@ -3052,7 +3079,6 @@ impl KeelRoot {
             editor_col = editor_col.child(img(img_path.clone()).max_w(px(w)).max_h(px(h)));
         } else {
             let text = self.editor.text.clone();
-            let cursor = self.editor.cursor.min(text.len());
             let hl_lines = keel_editor::highlight::highlight(&text, self.editor_path.as_deref());
             let mut line_start = 0usize;
             let raw_lines: Vec<&str> = text.split('\n').collect();
@@ -3062,6 +3088,7 @@ impl KeelRoot {
                 .map(|l| l.diagnostics.lock().unwrap().clone())
                 .unwrap_or_default();
             let sel = self.editor.selection_range();
+            let all_cursors = self.editor.all_cursors();
             let show_line_numbers = self
                 .settings
                 .get("editor.lineNumbers")
@@ -3109,7 +3136,6 @@ impl KeelRoot {
                     row = row.child(ln_label);
                 }
                 let spans = hl_lines.get(i).cloned().unwrap_or_default();
-                let cursor_in_line = cursor >= line_start && cursor <= line_end;
                 let mut col_off = 0usize;
                 for sp in &spans {
                     let span_abs_start = line_start + col_off;
@@ -3118,40 +3144,38 @@ impl KeelRoot {
                         | ((sp.color.g as u32) << 8)
                         | sp.color.b as u32);
                     // split by selection
-                    let mut segments: Vec<(String, bool)> = Vec::new();
+                    let mut segments: Vec<(usize, usize, bool)> = Vec::new();
                     if let Some(sr) = &sel {
                         let s0 = sr.start.max(span_abs_start);
                         let s1 = sr.end.min(span_abs_end);
                         if s0 < s1 {
                             if span_abs_start < s0 {
-                                segments.push((sp.text[0..s0 - span_abs_start].to_string(), false));
+                                segments.push((span_abs_start, s0, false));
                             }
-                            segments.push((
-                                sp.text[s0 - span_abs_start..s1 - span_abs_start].to_string(),
-                                true,
-                            ));
+                            segments.push((s0, s1, true));
                             if s1 < span_abs_end {
-                                segments.push((
-                                    sp.text[s1 - span_abs_start..span_abs_end - span_abs_start]
-                                        .to_string(),
-                                    false,
-                                ));
+                                segments.push((s1, span_abs_end, false));
                             }
                         } else {
-                            segments.push((sp.text.clone(), false));
+                            segments.push((span_abs_start, span_abs_end, false));
                         }
                     } else {
-                        segments.push((sp.text.clone(), false));
+                        segments.push((span_abs_start, span_abs_end, false));
                     }
-                    // render segments, inserting cursor if needed
-                    let mut seg_off = span_abs_start;
-                    for (seg_text, selected) in segments {
-                        let seg_end = seg_off + seg_text.len();
-                        let mut t = seg_text;
-                        if cursor_in_line && cursor >= seg_off && cursor <= seg_end {
-                            let r = cursor - seg_off;
-                            if r <= t.len() {
-                                t.insert(r, '|');
+                    for (seg_start, seg_end, selected) in segments {
+                        let mut t = sp.text[seg_start - span_abs_start..seg_end - span_abs_start]
+                            .to_string();
+                        // insert a caret at each cursor inside this segment
+                        let mut offs: Vec<usize> = all_cursors
+                            .iter()
+                            .filter(|c| **c >= seg_start && **c <= seg_end)
+                            .map(|c| c - seg_start)
+                            .collect();
+                        offs.sort_unstable();
+                        offs.dedup();
+                        for o in offs.into_iter().rev() {
+                            if o <= t.len() {
+                                t.insert(o, '|');
                             }
                         }
                         let mut d = div().text_color(color).child(t);
@@ -3159,12 +3183,23 @@ impl KeelRoot {
                             d = d.bg(rgb(0x264f78));
                         }
                         row = row.child(d);
-                        seg_off = seg_end;
                     }
                     col_off += sp.text.len();
                 }
-                if spans.is_empty() && cursor_in_line {
-                    row = row.child("|");
+                if spans.is_empty() {
+                    let mut t = String::new();
+                    for c in all_cursors
+                        .iter()
+                        .filter(|c| **c >= line_start && **c <= line_end)
+                    {
+                        let r = c - line_start;
+                        if r <= t.len() {
+                            t.insert(r, '|');
+                        }
+                    }
+                    if !t.is_empty() {
+                        row = row.child(t);
+                    }
                 }
                 editor_col = editor_col.child(row);
                 line_start = line_end + 1;

@@ -10,6 +10,7 @@ pub struct EditorBuffer {
     pub text: String,
     pub cursor: usize,
     pub selection_anchor: Option<usize>,
+    pub extra_cursors: Vec<usize>,
     undo: Vec<(String, usize, Option<usize>)>,
     redo: Vec<(String, usize, Option<usize>)>,
 }
@@ -20,6 +21,7 @@ impl EditorBuffer {
             text,
             cursor: 0,
             selection_anchor: None,
+            extra_cursors: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -104,6 +106,127 @@ impl EditorBuffer {
             let next = next_boundary(&self.text, self.cursor);
             self.text.replace_range(self.cursor..next, "");
         }
+    }
+
+    /// All carets (primary + extras), sorted and deduplicated.
+    pub fn all_cursors(&self) -> Vec<usize> {
+        let mut v = vec![self.cursor.min(self.text.len())];
+        v.extend(self.extra_cursors.iter().map(|c| (*c).min(self.text.len())));
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    pub fn clear_extra_cursors(&mut self) {
+        self.extra_cursors.clear();
+    }
+
+    fn line_bounds(&self, pos: usize) -> (usize, usize) {
+        let pos = pos.min(self.text.len());
+        let start = self.text[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let end = self.text[pos..]
+            .find('\n')
+            .map(|i| pos + i)
+            .unwrap_or(self.text.len());
+        (start, end)
+    }
+
+    pub fn add_cursor_below(&mut self) {
+        let c = self.cursor.min(self.text.len());
+        let (start, _) = self.line_bounds(c);
+        let col = c - start;
+        let line_end = self.text[c..]
+            .find('\n')
+            .map(|i| c + i)
+            .unwrap_or(self.text.len());
+        if line_end >= self.text.len() {
+            return;
+        }
+        let ns = line_end + 1;
+        let (_, ne) = self.line_bounds(ns);
+        let pos = (ns + col).min(ne);
+        let old = self.cursor;
+        if !self.extra_cursors.contains(&old) {
+            self.extra_cursors.push(old);
+        }
+        self.cursor = pos;
+        self.selection_anchor = None;
+    }
+
+    pub fn add_cursor_above(&mut self) {
+        let c = self.cursor.min(self.text.len());
+        let (start, _) = self.line_bounds(c);
+        let col = c - start;
+        if start == 0 {
+            return;
+        }
+        let ps = self.text[..start - 1]
+            .rfind('\n')
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let pe = start - 1;
+        let pos = (ps + col).min(pe);
+        let old = self.cursor;
+        if !self.extra_cursors.contains(&old) {
+            self.extra_cursors.push(old);
+        }
+        self.cursor = pos;
+        self.selection_anchor = None;
+    }
+
+    /// Insert at every caret.
+    pub fn insert_multi(&mut self, s: &str) {
+        if self.extra_cursors.is_empty() {
+            self.insert(s);
+            return;
+        }
+        self.push_undo();
+        let mut positions = self.all_cursors();
+        positions.sort_unstable_by(|a, b| b.cmp(a));
+        for pos in &positions {
+            self.text.insert_str(*pos, s);
+        }
+        let mut cursors = positions;
+        cursors.reverse();
+        let mut shift = s.len();
+        for c in cursors.iter_mut() {
+            *c += shift;
+            shift += s.len();
+        }
+        self.cursor = cursors[0];
+        self.extra_cursors = cursors[1..].to_vec();
+        self.selection_anchor = None;
+    }
+
+    /// Backspace at every caret.
+    pub fn backspace_multi(&mut self) {
+        if self.extra_cursors.is_empty() {
+            self.backspace_pair();
+            return;
+        }
+        let original = self.text.clone();
+        let positions = self.all_cursors();
+        self.push_undo();
+        let mut finals = Vec::new();
+        let mut removed_below = 0usize;
+        for p in &positions {
+            if *p > 0 {
+                let prev = prev_boundary(&original, *p);
+                finals.push(prev.saturating_sub(removed_below));
+                removed_below += *p - prev;
+            } else {
+                finals.push(0);
+            }
+        }
+        for pos in positions.iter().rev() {
+            if *pos > 0 {
+                let prev = prev_boundary(&self.text, *pos);
+                self.text.replace_range(prev..*pos, "");
+            }
+        }
+        self.cursor = finals[0];
+        self.extra_cursors = finals[1..].to_vec();
+        self.selection_anchor = None;
     }
 
     /// Typing assist: auto-close brackets/quotes, skip over closers, wrap selections.
@@ -480,6 +603,23 @@ mod tests {
         assert_eq!(offset_at(t, 1, 1), 4);
         assert_eq!(offset_at(t, 2, 2), t.len());
         assert_eq!(offset_at(t, 9, 9), t.len());
+    }
+
+    #[test]
+    fn multi_cursor_edits() {
+        use super::EditorBuffer;
+        let mut b = EditorBuffer::new("ab\ncd".to_string());
+        b.cursor = 1;
+        b.add_cursor_below();
+        assert_eq!(b.all_cursors(), vec![1, 4]);
+        b.insert_multi("X");
+        assert_eq!(b.text, "aXb\ncXd");
+        assert_eq!(b.all_cursors(), vec![2, 6]);
+        b.backspace_multi();
+        assert_eq!(b.text, "ab\ncd");
+        assert_eq!(b.all_cursors(), vec![1, 4]);
+        b.clear_extra_cursors();
+        assert_eq!(b.all_cursors(), vec![1]);
     }
 
     #[test]
