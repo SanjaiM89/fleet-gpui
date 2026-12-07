@@ -41,6 +41,7 @@ struct SettingEntry {
 #[derive(Clone, Copy)]
 enum SettingKind {
     Theme,
+    Accent,
     FontSize,
     Bool(&'static str),
     Number(&'static str),
@@ -52,6 +53,11 @@ fn settings_catalog() -> Vec<SettingEntry> {
             category: "Appearance",
             key: "theme",
             kind: SettingKind::Theme,
+        },
+        SettingEntry {
+            category: "Appearance",
+            key: "appearance.accent",
+            kind: SettingKind::Accent,
         },
         SettingEntry {
             category: "Editor",
@@ -355,8 +361,68 @@ impl KeelRoot {
             .set_user("theme", Value::from(next.id.clone()));
         let _ = self.settings.save_user();
         cx.set_global(next);
+        if let Some(name) = self
+            .settings
+            .get("appearance.accent")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            && let Some(accent) = keel_theme::accent::AccentColor::all()
+                .into_iter()
+                .find(|a| a.name() == name)
+        {
+            self.apply_accent_palette(accent, cx);
+        }
         self.status = format!("Switched to {}", self.active_theme(cx).file.meta.theme_name);
         cx.notify();
+    }
+
+    fn apply_accent_palette(
+        &mut self,
+        accent: keel_theme::accent::AccentColor,
+        cx: &mut Context<Self>,
+    ) {
+        let mut current = cx.global::<KeelTheme>().clone();
+        for (k, v) in accent.palette() {
+            current.file.colors.insert(k, v.to_hex());
+        }
+        current.colors = keel_theme::resolve_theme_colors(&current.file);
+        cx.set_global(current);
+    }
+
+    fn apply_accent(&mut self, accent: keel_theme::accent::AccentColor, cx: &mut Context<Self>) {
+        self.apply_accent_palette(accent, cx);
+        self.settings
+            .set_user("appearance.accent", Value::from(accent.name()));
+        let _ = self.settings.save_user();
+        self.status = format!("accent = {}", accent.name());
+        cx.notify();
+    }
+
+    fn apply_saved_accent(&mut self, cx: &mut Context<Self>) {
+        if let Some(name) = self
+            .settings
+            .get("appearance.accent")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            && let Some(accent) = keel_theme::accent::AccentColor::all()
+                .into_iter()
+                .find(|a| a.name() == name)
+        {
+            self.apply_accent_palette(accent, cx);
+        }
+    }
+
+    fn cycle_accent(&mut self, cx: &mut Context<Self>) {
+        let all = keel_theme::accent::AccentColor::all();
+        let cur = self
+            .settings
+            .get("appearance.accent")
+            .and_then(|v| v.as_str())
+            .unwrap_or("blue")
+            .to_string();
+        let idx = all.iter().position(|a| a.name() == cur).unwrap_or(0);
+        let next = all[(idx + 1) % all.len()];
+        self.apply_accent(next, cx);
     }
 
     fn cycle_background_color(&mut self, cx: &mut Context<Self>) {
@@ -1688,6 +1754,12 @@ impl KeelRoot {
                 .and_then(|v| v.as_i64())
                 .unwrap_or(14)
                 .to_string(),
+            SettingKind::Accent => self
+                .settings
+                .get("appearance.accent")
+                .and_then(|v| v.as_str())
+                .unwrap_or("blue")
+                .to_string(),
             SettingKind::Number(key) => self
                 .settings
                 .get(key)
@@ -1722,6 +1794,7 @@ impl KeelRoot {
                 self.status = format!("editor.fontSize = {next}");
                 cx.notify();
             }
+            SettingKind::Accent => self.cycle_accent(cx),
             SettingKind::Number(key) => {
                 let cur = self.settings.get(key).and_then(|v| v.as_i64()).unwrap_or(2);
                 let next = if cur >= 8 { 1 } else { cur + 1 };
@@ -3037,6 +3110,10 @@ impl KeelRoot {
         }
         if alt && key.eq_ignore_ascii_case("c") {
             self.cycle_background_color(cx);
+            return;
+        }
+        if alt && key.eq_ignore_ascii_case("a") {
+            self.cycle_accent(cx);
             return;
         }
 
@@ -5163,6 +5240,7 @@ fn main() {
                     {
                         root.apply_theme_by_name(&theme_name, cx);
                     }
+                    root.apply_saved_accent(cx);
 
                     // CLI arg: open workspace if provided
                     let arg = std::env::args().nth(1).map(PathBuf::from);
