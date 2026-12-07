@@ -117,9 +117,96 @@ impl RunManager {
     }
 }
 
+/// Persisted run-command history (one command per line).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RunHistory {
+    pub commands: Vec<String>,
+}
+
+impl RunHistory {
+    pub fn load(path: impl AsRef<std::path::Path>) -> Self {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        Self {
+            commands: text
+                .lines()
+                .map(|l| l.to_string())
+                .filter(|l| !l.trim().is_empty())
+                .collect(),
+        }
+    }
+
+    pub fn save(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+        if let Some(parent) = path.as_ref().parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(
+            path,
+            self.commands.join("\n") + if self.commands.is_empty() { "" } else { "\n" },
+        )
+    }
+
+    pub fn remember(&mut self, cmd: &str) {
+        let cmd = cmd.trim();
+        if cmd.is_empty() {
+            return;
+        }
+        self.commands.retain(|c| c != cmd);
+        self.commands.push(cmd.to_string());
+        if self.commands.len() > 50 {
+            let drain = self.commands.len() - 50;
+            self.commands.drain(..drain);
+        }
+    }
+
+    /// Move to the previous (older) command. `idx` starts at commands.len().
+    pub fn prev(&self, idx: &mut usize) -> Option<String> {
+        if self.commands.is_empty() {
+            return None;
+        }
+        *idx = idx.saturating_sub(1).min(self.commands.len() - 1);
+        Some(self.commands[*idx].clone())
+    }
+
+    /// Move to the next (newer) command.
+    pub fn next(&self, idx: &mut usize) -> Option<String> {
+        if self.commands.is_empty() {
+            return None;
+        }
+        if *idx + 1 >= self.commands.len() {
+            *idx = self.commands.len();
+            return Some(String::new());
+        }
+        *idx += 1;
+        Some(self.commands[*idx].clone())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn run_history_round_trip() {
+        let mut h = RunHistory::default();
+        h.remember("cargo test");
+        h.remember("cargo build");
+        h.remember("cargo test");
+        assert_eq!(h.commands, vec!["cargo build", "cargo test"]);
+        let mut idx = h.commands.len();
+        assert_eq!(h.prev(&mut idx), Some("cargo test".to_string()));
+        assert_eq!(h.prev(&mut idx), Some("cargo build".to_string()));
+        assert_eq!(h.prev(&mut idx), Some("cargo build".to_string()));
+        assert_eq!(h.next(&mut idx), Some("cargo test".to_string()));
+        assert_eq!(h.next(&mut idx), Some(String::new()));
+        let dir = std::env::temp_dir().join(format!("keel-runhist-{}", std::process::id()));
+        let path = dir.join("run-history.txt");
+        h.save(&path).unwrap();
+        let loaded = RunHistory::load(&path);
+        assert_eq!(loaded, h);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn runs_echo() {
         let m = RunManager::new();

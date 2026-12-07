@@ -171,6 +171,8 @@ struct KeelRoot {
     find_regex: bool,
     show_run: bool,
     run_input: String,
+    run_history: keel_run::RunHistory,
+    run_history_idx: usize,
     run_manager: keel_run::RunManager,
     show_terminal: bool,
     terminal: Option<keel_terminal::TerminalSession>,
@@ -1047,6 +1049,14 @@ impl KeelRoot {
                 self.workspace = Some(ws);
                 self.mode = ViewMode::Workspace;
                 self.refresh_git_status();
+                self.run_history = keel_run::RunHistory::load(
+                    self.workspace
+                        .as_ref()
+                        .unwrap()
+                        .root
+                        .join(".keel/run-history.txt"),
+                );
+                self.run_history_idx = self.run_history.commands.len();
                 self.restore_session(cx);
             }
             Err(e) => {
@@ -1725,8 +1735,25 @@ impl KeelRoot {
                 "enter" => {
                     let cmd = self.run_input.clone();
                     let cwd = self.workspace.as_ref().map(|w| w.root.clone());
+                    if !cmd.trim().is_empty() {
+                        self.run_history.remember(&cmd);
+                        if let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) {
+                            let _ = self.run_history.save(root.join(".keel/run-history.txt"));
+                        }
+                        self.run_history_idx = self.run_history.commands.len();
+                    }
                     self.run_manager.start("sh", &["-c".to_string(), cmd], cwd);
                     self.status = "Run started".into();
+                }
+                "up" => {
+                    if let Some(cmd) = self.run_history.prev(&mut self.run_history_idx) {
+                        self.run_input = cmd;
+                    }
+                }
+                "down" => {
+                    if let Some(cmd) = self.run_history.next(&mut self.run_history_idx) {
+                        self.run_input = cmd;
+                    }
                 }
                 "backspace" => {
                     self.run_input.pop();
@@ -3184,7 +3211,7 @@ impl KeelRoot {
                     keel_run::RunState::Failed(e) => format!("failed: {e}"),
                 };
                 panel = panel.child(format!(
-                    "Run (Ctrl+Shift+R toggle, Enter run, Ctrl+C stop) [{st_s}]"
+                    "Run (Ctrl+Shift+R toggle, Enter run, Up/Down history, Ctrl+C stop) [{st_s}]"
                 ));
                 panel = panel.child(format!("> {}", self.run_input));
                 for line in out
@@ -3555,6 +3582,8 @@ fn main() {
                         find_regex: false,
                         show_run: false,
                         run_input: String::new(),
+                        run_history: keel_run::RunHistory::default(),
+                        run_history_idx: 0,
                         run_manager: keel_run::RunManager::new(),
                         show_terminal: false,
                         terminal: None,
