@@ -58,6 +58,29 @@ pub fn hunks(lines: &[DiffLine]) -> Vec<(usize, usize)> {
     out
 }
 
+/// Per-new-line gutter marks: `+` added, `~` changed/deleted at this line.
+pub fn gutter_marks(lines: &[DiffLine], new_line_count: usize) -> Vec<char> {
+    let mut marks = vec![' '; new_line_count];
+    let mut new_line = 0usize;
+    for l in lines {
+        match l.kind {
+            DiffKind::Context => new_line += 1,
+            DiffKind::Add => {
+                if new_line < marks.len() {
+                    marks[new_line] = '+';
+                }
+                new_line += 1;
+            }
+            DiffKind::Remove => {
+                if new_line < marks.len() {
+                    marks[new_line] = '~';
+                }
+            }
+        }
+    }
+    marks
+}
+
 /// Pair lines for a side-by-side view: `(left, right)` per row.
 pub fn side_by_side(lines: &[DiffLine]) -> Vec<(Option<DiffLine>, Option<DiffLine>)> {
     let mut rows = Vec::new();
@@ -109,5 +132,8 @@ mod tests {
             l.as_ref().map(|x| x.text.as_str()) == Some("b")
                 && r.as_ref().map(|x| x.text.as_str()) == Some("c")
         }));
+        let marks = gutter_marks(&d, 2);
+        assert_eq!(marks.len(), 2);
+        assert_eq!(marks[0], ' ');
     }
 }

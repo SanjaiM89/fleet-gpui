@@ -170,6 +170,7 @@ struct KeelRoot {
     editor_scroll: usize,
     saved_text: String,
     folded_lines: std::collections::HashSet<usize>,
+    gutter_marks: Vec<char>,
     show_find: bool,
     find_query: String,
     find_replace_query: String,
@@ -1014,6 +1015,8 @@ impl KeelRoot {
         };
         let new = self.editor.text.clone();
         self.diff_lines = keel_diff::diff_lines(&old, &new);
+        let line_count = new.split('\n').count();
+        self.gutter_marks = keel_diff::gutter_marks(&self.diff_lines, line_count);
     }
     fn refresh_git_status(&mut self) {
         if let Some(ws) = &self.workspace {
@@ -3206,10 +3209,11 @@ impl KeelRoot {
                     } else {
                         " "
                     };
+                    let gm = self.gutter_marks.get(i).copied().unwrap_or(' ');
                     let ln_label = if has_diag {
-                        format!("{:>4}{fold_marker}! ", i + 1)
+                        format!("{:>4}{fold_marker}{gm}! ", i + 1)
                     } else {
-                        format!("{:>4}{fold_marker}  ", i + 1)
+                        format!("{:>4}{fold_marker}{gm} ", i + 1)
                     };
                     row = row.child(ln_label);
                 }
@@ -3815,6 +3819,7 @@ fn main() {
                         editor_scroll: 0,
                         saved_text: String::new(),
                         folded_lines: std::collections::HashSet::new(),
+                        gutter_marks: Vec::new(),
                         show_find: false,
                         find_query: String::new(),
                         find_replace_query: String::new(),
