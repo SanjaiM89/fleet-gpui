@@ -190,7 +190,7 @@ impl LspClient {
 }
 
 fn read_loop(
-    stdout: std::process::ChildStdout,
+    stdout: impl Read,
     diagnostics: Arc<Mutex<Vec<Diagnostic>>>,
     responses: Arc<Mutex<HashMap<i64, Value>>>,
 ) {
@@ -264,6 +264,33 @@ fn read_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn correlates_response_by_id() {
+        let body = r#"{"jsonrpc":"2.0","id":7,"result":{"contents":"hi"}}"#;
+        let framed = format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
+        let diags = Arc::new(Mutex::new(Vec::new()));
+        let resp = Arc::new(Mutex::new(HashMap::new()));
+        read_loop(std::io::Cursor::new(framed), diags.clone(), resp.clone());
+        let map = resp.lock().unwrap();
+        assert_eq!(
+            map.get(&7).unwrap().pointer("/result/contents").unwrap(),
+            "hi"
+        );
+    }
+
+    #[test]
+    fn parses_publish_diagnostics_frames() {
+        let body = r#"{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///a.rs","diagnostics":[{"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":1}},"message":"boom","severity":1}]}}"#;
+        let framed = format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
+        let diags = Arc::new(Mutex::new(Vec::new()));
+        let resp = Arc::new(Mutex::new(HashMap::new()));
+        read_loop(std::io::Cursor::new(framed), diags.clone(), resp);
+        let d = diags.lock().unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].line, 2);
+        assert_eq!(d[0].message, "boom");
+    }
+
     #[test]
     fn parses_diagnostic_shape() {
         let v = json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///a.rs","diagnostics":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"message":"boom","severity":1}]}});
