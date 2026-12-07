@@ -160,6 +160,33 @@ pub fn next_boundary(s: &str, i: usize) -> usize {
         .unwrap_or(s.len())
 }
 
+/// Convert a 0-based (line, character) position into a byte offset.
+pub fn offset_at(text: &str, line: usize, character: usize) -> usize {
+    let mut cur_line = 0usize;
+    let mut off = 0usize;
+    for (i, ch) in text.char_indices() {
+        if cur_line == line {
+            break;
+        }
+        if ch == '\n' {
+            cur_line += 1;
+            off = i + 1;
+        }
+    }
+    let line_end = text[off..]
+        .find('\n')
+        .map(|i| off + i)
+        .unwrap_or(text.len());
+    let mut pos = off;
+    for (col, ch) in text[off..line_end].chars().enumerate() {
+        if col >= character {
+            break;
+        }
+        pos += ch.len_utf8();
+    }
+    pos.min(text.len())
+}
+
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -301,6 +328,18 @@ mod tests {
         assert_eq!(b.text, "a");
         b.redo();
         assert_eq!(b.text, "ab");
+    }
+
+    #[test]
+    fn offset_at_positions() {
+        use super::offset_at;
+        let t = "ab\ncd\nef";
+        assert_eq!(offset_at(t, 0, 0), 0);
+        assert_eq!(offset_at(t, 0, 2), 2);
+        assert_eq!(offset_at(t, 1, 0), 3);
+        assert_eq!(offset_at(t, 1, 1), 4);
+        assert_eq!(offset_at(t, 2, 2), t.len());
+        assert_eq!(offset_at(t, 9, 9), t.len());
     }
 
     #[test]

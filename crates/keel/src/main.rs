@@ -176,6 +176,9 @@ struct KeelRoot {
     lsp_pending_completion: Option<i64>,
     lsp_completions: Vec<String>,
     lsp_completion_selected: usize,
+    lsp_pending_format: Option<i64>,
+    lsp_pending_references: Option<i64>,
+    lsp_references: Vec<String>,
     show_lsp_completion: bool,
     show_lsp_hover: bool,
     show_history: bool,
@@ -736,6 +739,146 @@ impl KeelRoot {
         }
         self.lsp_completion_selected = 0;
         self.show_lsp_completion = true;
+    }
+
+    fn request_lsp_format(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for format".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        match lsp.formatting(&uri, 2, true) {
+            Ok(id) => {
+                self.lsp_pending_format = Some(id);
+                self.status = "Format requested".into();
+            }
+            Err(e) => self.status = format!("Format failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_format(&mut self) {
+        let Some(id) = self.lsp_pending_format else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_format = None;
+        let Some(edits) = resp.get("result").and_then(|v| v.as_array()) else {
+            self.status = "Format: no edits".into();
+            return;
+        };
+        // Convert line/character to byte offsets and apply from the end.
+        let text = self.editor.text.clone();
+        let mut byte_edits: Vec<(usize, usize, String)> = Vec::new();
+        for e in edits {
+            let start = e.pointer("/range/start").and_then(|v| {
+                Some((
+                    v.get("line")?.as_u64()? as usize,
+                    v.get("character")?.as_u64()? as usize,
+                ))
+            });
+            let end = e.pointer("/range/end").and_then(|v| {
+                Some((
+                    v.get("line")?.as_u64()? as usize,
+                    v.get("character")?.as_u64()? as usize,
+                ))
+            });
+            let new_text = e.get("newText").and_then(|v| v.as_str()).unwrap_or("");
+            if let (Some((sl, sc)), Some((el, ec))) = (start, end) {
+                byte_edits.push((
+                    keel_editor::offset_at(&text, sl, sc),
+                    keel_editor::offset_at(&text, el, ec),
+                    new_text.to_string(),
+                ));
+            }
+        }
+        byte_edits.sort_by_key(|a| std::cmp::Reverse(a.0));
+        let mut new_text = text;
+        for (start, end, replacement) in byte_edits {
+            if start <= end && end <= new_text.len() {
+                new_text.replace_range(start..end, &replacement);
+            }
+        }
+        let had_edits = self.editor.text != new_text;
+        self.editor.text = new_text;
+        self.editor.cursor = self.editor.cursor.min(self.editor.text.len());
+        self.editor.selection_anchor = None;
+        self.status = if had_edits {
+            "Formatted".into()
+        } else {
+            "Format: no changes".into()
+        };
+    }
+
+    fn request_lsp_references(&mut self) {
+        let Some(lsp) = &self.lsp else {
+            self.status = "No LSP".into();
+            return;
+        };
+        let Some(path) = &self.editor_path else {
+            self.status = "No file for references".into();
+            return;
+        };
+        let uri = format!("file://{}", path.display());
+        let (line, character) = self.cursor_line_col();
+        match lsp.references(&uri, line, character, true) {
+            Ok(id) => {
+                self.lsp_pending_references = Some(id);
+                self.status = "References requested".into();
+            }
+            Err(e) => self.status = format!("References failed: {e}"),
+        }
+    }
+
+    fn poll_lsp_references(&mut self) {
+        let Some(id) = self.lsp_pending_references else {
+            return;
+        };
+        let Some(lsp) = &self.lsp else {
+            return;
+        };
+        let Some(resp) = lsp.take_response(id) else {
+            return;
+        };
+        self.lsp_pending_references = None;
+        let arr = resp
+            .get("result")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        self.lsp_references = arr
+            .iter()
+            .filter_map(|loc| {
+                let uri = loc.get("uri")?.as_str()?;
+                let line = loc.pointer("/range/start/line")?.as_u64()? + 1;
+                Some(format!("{uri}:{line}"))
+            })
+            .take(100)
+            .collect();
+        if self.lsp_references.is_empty() {
+            self.lsp_references.push("(no references)".into());
+        }
+        self.diff_lines = self
+            .lsp_references
+            .iter()
+            .map(|t| keel_diff::DiffLine {
+                kind: keel_diff::DiffKind::Context,
+                text: t.clone(),
+            })
+            .collect();
+        self.show_diff = true;
+        if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
+            p.visible = true;
+        }
+        self.status = format!("References: {}", self.lsp_references.len());
     }
 
     fn refresh_diff(&mut self) {
@@ -1711,6 +1854,16 @@ impl KeelRoot {
             cx.notify();
             return;
         }
+        if ctrl && event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("l") {
+            self.request_lsp_format();
+            cx.notify();
+            return;
+        }
+        if event.keystroke.modifiers.alt && shift && key.eq_ignore_ascii_case("f") {
+            self.request_lsp_references();
+            cx.notify();
+            return;
+        }
         if ctrl && key == "space" {
             self.request_lsp_completion();
             if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
@@ -2634,6 +2787,8 @@ impl KeelRoot {
         self.poll_lsp_hover();
         self.poll_lsp_definition(cx);
         self.poll_lsp_completion();
+        self.poll_lsp_format();
+        self.poll_lsp_references();
         self.ensure_cursor_visible();
         let theme = self.active_theme(cx).clone();
         let name = theme.file.meta.theme_name.clone();
@@ -3268,6 +3423,9 @@ fn main() {
                         lsp_pending_completion: None,
                         lsp_completions: Vec::new(),
                         lsp_completion_selected: 0,
+                        lsp_pending_format: None,
+                        lsp_pending_references: None,
+                        lsp_references: Vec::new(),
                         show_lsp_completion: false,
                         show_lsp_hover: false,
                         show_history: false,
