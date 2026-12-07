@@ -75,11 +75,59 @@ impl TerminalSession {
         self.output.lock().unwrap().clone()
     }
 
+    /// Snapshot with ANSI escape sequences stripped, suitable for plain-text display.
+    pub fn snapshot_plain(&self) -> String {
+        strip_ansi(&self.snapshot())
+    }
+
     pub fn clear(&self) {
         if let Ok(mut o) = self.output.lock() {
             o.clear();
         }
     }
+}
+
+/// Remove ANSI/VT escape sequences (CSI, OSC, and single-char ESC sequences).
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            // Also drop other C0 controls except tab/newline/carriage return.
+            if c.is_control() && c != '\n' && c != '\t' && c != '\r' {
+                continue;
+            }
+            out.push(c);
+            continue;
+        }
+        match chars.peek().copied() {
+            Some('[') => {
+                // CSI: ESC [ params final-byte (0x40-0x7e)
+                chars.next();
+                for n in chars.by_ref() {
+                    if ('\x40'..='\x7e').contains(&n) {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                // OSC: ESC ] ... terminated by BEL or ESC backslash
+                chars.next();
+                let mut prev = '\0';
+                for n in chars.by_ref() {
+                    if n == '\x07' || (prev == '\x1b' && n == '\\') {
+                        break;
+                    }
+                    prev = n;
+                }
+            }
+            _ => {
+                // Single-character escape (e.g. ESC 7, ESC ( B)
+                chars.next();
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -89,5 +137,12 @@ mod tests {
     fn spawns_shell() {
         let s = TerminalSession::spawn("/bin/sh", 24, 80);
         assert!(s.is_ok());
+    }
+
+    #[test]
+    fn strips_sgr_and_osc() {
+        assert_eq!(strip_ansi("\x1b[31mred\x1b[0m plain"), "red plain");
+        assert_eq!(strip_ansi("a\x1b]0;title\x07b"), "ab");
+        assert_eq!(strip_ansi("keep\ttab\nnewline"), "keep\ttab\nnewline");
     }
 }

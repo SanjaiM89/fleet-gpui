@@ -1904,14 +1904,34 @@ impl KeelRoot {
             return;
         }
         match key {
-            "backspace" => self.editor.backspace(),
-            "delete" => self.editor.delete(),
+            "backspace" => {
+                if ctrl {
+                    let left = keel_editor::word_left(&self.editor.text, self.editor.cursor);
+                    self.editor.selection_anchor = Some(left);
+                    self.editor.insert("");
+                } else {
+                    self.editor.backspace();
+                }
+            }
+            "delete" => {
+                if ctrl {
+                    let right = keel_editor::word_right(&self.editor.text, self.editor.cursor);
+                    self.editor.selection_anchor = Some(right);
+                    self.editor.insert("");
+                } else {
+                    self.editor.delete();
+                }
+            }
             "enter" => self.editor.insert("\n"),
             "left" => {
                 if shift && self.editor.selection_anchor.is_none() {
                     self.editor.selection_anchor = Some(self.editor.cursor);
                 }
-                self.editor.cursor = prev_boundary(&self.editor.text, self.editor.cursor);
+                self.editor.cursor = if ctrl {
+                    keel_editor::word_left(&self.editor.text, self.editor.cursor)
+                } else {
+                    prev_boundary(&self.editor.text, self.editor.cursor)
+                };
                 if !shift {
                     self.editor.selection_anchor = None;
                 }
@@ -1920,7 +1940,11 @@ impl KeelRoot {
                 if shift && self.editor.selection_anchor.is_none() {
                     self.editor.selection_anchor = Some(self.editor.cursor);
                 }
-                self.editor.cursor = next_boundary(&self.editor.text, self.editor.cursor);
+                self.editor.cursor = if ctrl {
+                    keel_editor::word_right(&self.editor.text, self.editor.cursor)
+                } else {
+                    next_boundary(&self.editor.text, self.editor.cursor)
+                };
                 if !shift {
                     self.editor.selection_anchor = None;
                 }
@@ -2816,7 +2840,7 @@ impl KeelRoot {
                 let out = self
                     .terminal
                     .as_ref()
-                    .map(|t| t.snapshot())
+                    .map(|t| t.snapshot_plain())
                     .unwrap_or_default();
                 for line in out
                     .lines()

@@ -160,6 +160,54 @@ pub fn next_boundary(s: &str, i: usize) -> usize {
         .unwrap_or(s.len())
 }
 
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Move one word to the left: skip whitespace, then word characters.
+pub fn word_left(s: &str, i: usize) -> usize {
+    let mut j = i.min(s.len());
+    while j > 0 {
+        let (k, c) = s[..j].char_indices().next_back().unwrap();
+        if c.is_whitespace() {
+            j = k;
+        } else {
+            break;
+        }
+    }
+    while j > 0 {
+        let (k, c) = s[..j].char_indices().next_back().unwrap();
+        if is_word_char(c) {
+            j = k;
+        } else {
+            break;
+        }
+    }
+    j
+}
+
+/// Move one word to the right: skip whitespace, then word characters.
+pub fn word_right(s: &str, i: usize) -> usize {
+    let mut j = i.min(s.len());
+    while j < s.len() {
+        let c = s[j..].chars().next().unwrap();
+        if c.is_whitespace() {
+            j += c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    while j < s.len() {
+        let c = s[j..].chars().next().unwrap();
+        if is_word_char(c) {
+            j += c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    j
+}
+
 pub struct EditorView {
     pub buffer: EditorBuffer,
     pub path: Option<std::path::PathBuf>,
@@ -253,6 +301,18 @@ mod tests {
         assert_eq!(b.text, "a");
         b.redo();
         assert_eq!(b.text, "ab");
+    }
+
+    #[test]
+    fn word_navigation() {
+        use super::{word_left, word_right};
+        let s = "let foo_bar = baz;";
+        assert_eq!(word_right(s, 0), 3); // "let"
+        assert_eq!(word_right(s, 3), 11); // skip space -> "foo_bar"
+        assert_eq!(word_left(s, 11), 4); // start of foo_bar
+        assert_eq!(word_left(s, 4), 0); // start of let
+        assert_eq!(word_right(s, s.len()), s.len());
+        assert_eq!(word_left(s, 0), 0);
     }
 
     #[test]
