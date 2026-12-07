@@ -3137,8 +3137,12 @@ impl KeelRoot {
                         keel_markdown::Block::Code(s) => {
                             editor_col = editor_col.child(format!("```\n{}\n```", s))
                         }
-                        keel_markdown::Block::ListItem(s) => {
-                            editor_col = editor_col.child(format!("- {}", s))
+                        keel_markdown::Block::ListItem(s) => editor_col = editor_col.child(s),
+                        keel_markdown::Block::Quote(t) => {
+                            editor_col = editor_col.child(format!("> {t}"))
+                        }
+                        keel_markdown::Block::Image(alt, src) => {
+                            editor_col = editor_col.child(format!("[image: {alt}] {src}"))
                         }
                         keel_markdown::Block::Rule => editor_col = editor_col.child("---"),
                     }
