@@ -175,7 +175,8 @@ struct KeelRoot {
     show_find: bool,
     find_query: String,
     find_replace_query: String,
-    find_focus_replace: bool,
+    find_focus: usize,
+    find_filter: String,
     find_results: Vec<keel_search::SearchHit>,
     find_selected: usize,
     find_case_sensitive: bool,
@@ -430,6 +431,7 @@ impl KeelRoot {
             200,
             self.find_case_sensitive,
             self.find_regex,
+            &self.find_filter,
         );
     }
 
@@ -1558,11 +1560,11 @@ impl KeelRoot {
             match key {
                 "escape" => {
                     self.show_find = false;
-                    self.find_focus_replace = false;
+                    self.find_focus = 0;
                     self.status = "Find closed".into();
                 }
                 "tab" => {
-                    self.find_focus_replace = !self.find_focus_replace;
+                    self.find_focus = (self.find_focus + 1) % 3;
                 }
                 "up" => {
                     self.find_selected = self.find_selected.saturating_sub(1);
@@ -1573,22 +1575,27 @@ impl KeelRoot {
                             (self.find_selected + 1).min(self.find_results.len() - 1);
                     }
                 }
-                "enter" => {
-                    if self.find_focus_replace {
-                        self.replace_all_in_path();
-                    } else {
+                "enter" => match self.find_focus {
+                    1 => self.replace_all_in_path(),
+                    2 => self.refresh_find(),
+                    _ => {
                         self.activate_find(cx);
                         return;
                     }
-                }
-                "backspace" => {
-                    if self.find_focus_replace {
+                },
+                "backspace" => match self.find_focus {
+                    1 => {
                         self.find_replace_query.pop();
-                    } else {
+                    }
+                    2 => {
+                        self.find_filter.pop();
+                        self.refresh_find();
+                    }
+                    _ => {
                         self.find_query.pop();
                         self.refresh_find();
                     }
-                }
+                },
                 _ => {
                     if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("c") {
                         self.find_case_sensitive = !self.find_case_sensitive;
@@ -1598,22 +1605,26 @@ impl KeelRoot {
                         self.refresh_find();
                     } else if event.keystroke.modifiers.alt && key.eq_ignore_ascii_case("r") {
                         self.replace_all_in_path();
-                    } else if key_char.len() == 1 {
-                        let c = key_char.chars().next().unwrap();
-                        if !c.is_control() {
-                            if self.find_focus_replace {
-                                self.find_replace_query.push(c);
-                            } else {
-                                self.find_query.push(c);
-                                self.refresh_find();
-                            }
-                        }
-                    } else if key == "space" {
-                        if self.find_focus_replace {
-                            self.find_replace_query.push(' ');
+                    } else {
+                        let ch = if key_char.len() == 1 {
+                            key_char.chars().next().filter(|c| !c.is_control())
+                        } else if key == "space" {
+                            Some(' ')
                         } else {
-                            self.find_query.push(' ');
-                            self.refresh_find();
+                            None
+                        };
+                        if let Some(c) = ch {
+                            match self.find_focus {
+                                1 => self.find_replace_query.push(c),
+                                2 => {
+                                    self.find_filter.push(c);
+                                    self.refresh_find();
+                                }
+                                _ => {
+                                    self.find_query.push(c);
+                                    self.refresh_find();
+                                }
+                            }
                         }
                     }
                 }
@@ -3197,21 +3208,22 @@ impl KeelRoot {
         } else {
             "off"
         };
+        let regex = if self.find_regex { "on" } else { "off" };
         panel = panel.child(format!(
-            "Find in Path (Esc close, Tab switch, Enter open/replace-all, Alt+C case:{case}, Alt+R replace-all)"
+            "Find in Path (Esc close, Tab switch, Enter open/replace/apply filter, Alt+C case:{case}, Alt+X regex:{regex}, Alt+R replace-all)"
         ));
-        let fq = if self.find_focus_replace {
-            format!("  Query: {}", self.find_query)
-        } else {
-            format!("> Query: {}", self.find_query)
-        };
-        let rq = if self.find_focus_replace {
-            format!("> Replace: {}", self.find_replace_query)
-        } else {
-            format!("  Replace: {}", self.find_replace_query)
-        };
-        panel = panel.child(fq);
-        panel = panel.child(rq);
+        let marker = |i: usize| if self.find_focus == i { ">" } else { " " };
+        panel = panel.child(format!("{} Query: {}", marker(0), self.find_query));
+        panel = panel.child(format!(
+            "{} Replace: {}",
+            marker(1),
+            self.find_replace_query
+        ));
+        panel = panel.child(format!(
+            "{} Filter (e.g. *.rs): {}",
+            marker(2),
+            self.find_filter
+        ));
         for (i, h) in self.find_results.iter().take(50).enumerate() {
             let prefix = if i == self.find_selected { "> " } else { "  " };
             let p = h
@@ -4299,7 +4311,8 @@ fn main() {
                         show_find: false,
                         find_query: String::new(),
                         find_replace_query: String::new(),
-                        find_focus_replace: false,
+                        find_focus: 0,
+                        find_filter: String::new(),
                         find_results: Vec::new(),
                         find_selected: 0,
                         find_case_sensitive: false,

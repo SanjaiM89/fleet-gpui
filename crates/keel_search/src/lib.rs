@@ -14,6 +14,7 @@ pub fn search_in_path(
     limit: usize,
     case_sensitive: bool,
     regex: bool,
+    filter: &str,
 ) -> Vec<SearchHit> {
     if query.trim().is_empty() {
         return Vec::new();
@@ -27,6 +28,9 @@ pub fn search_in_path(
     }
     if !regex {
         cmd.arg("-F");
+    }
+    if !filter.trim().is_empty() {
+        cmd.arg(format!("--include={}", filter.trim()));
     }
     let out = cmd.arg("-e").arg(query).arg(root).output();
     let Ok(out) = out else {
@@ -66,7 +70,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.txt"), "hello world\nbye\n").unwrap();
-        let hits = search_in_path(&dir, "hello", 10, false, false);
+        let hits = search_in_path(&dir, "hello", 10, false, false, "");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line, 1);
         let _ = fs::remove_dir_all(&dir);
