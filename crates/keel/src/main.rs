@@ -165,6 +165,7 @@ struct KeelRoot {
     git_status: GitStatus,
     show_diff: bool,
     diff_lines: Vec<keel_diff::DiffLine>,
+    diff_selected_hunk: usize,
     editor_scroll: usize,
     saved_text: String,
     folded_lines: std::collections::HashSet<usize>,
@@ -1406,6 +1407,31 @@ impl KeelRoot {
             }
             cx.notify();
             return;
+        }
+
+        if self.show_diff && !event.keystroke.modifiers.control && !event.keystroke.modifiers.alt {
+            let hs = keel_diff::hunks(&self.diff_lines);
+            match key {
+                "escape" => {
+                    self.show_diff = false;
+                    self.status = "Diff closed".into();
+                    cx.notify();
+                    return;
+                }
+                "n" | "down" => {
+                    if !hs.is_empty() {
+                        self.diff_selected_hunk = (self.diff_selected_hunk + 1).min(hs.len() - 1);
+                    }
+                    cx.notify();
+                    return;
+                }
+                "p" | "up" => {
+                    self.diff_selected_hunk = self.diff_selected_hunk.saturating_sub(1);
+                    cx.notify();
+                    return;
+                }
+                _ => {}
+            }
         }
 
         if self.show_history {
@@ -3395,18 +3421,26 @@ impl KeelRoot {
                     panel = panel.child(line.to_string());
                 }
             } else if self.show_diff {
+                let hs = keel_diff::hunks(&self.diff_lines);
+                let sel = self.diff_selected_hunk.min(hs.len().saturating_sub(1));
                 panel = panel.child(format!(
-                    "Diff ({} lines, Ctrl+Shift+D toggle)",
-                    self.diff_lines.len()
+                    "Diff ({} lines, {} hunks, n/p navigate, Esc close)",
+                    self.diff_lines.len(),
+                    hs.len()
                 ));
-                for l in self.diff_lines.iter().take(200) {
+                for (i, l) in self.diff_lines.iter().take(400).enumerate() {
                     let (prefix, color) = match l.kind {
                         keel_diff::DiffKind::Add => ("+", rgb(0x4caf50)),
                         keel_diff::DiffKind::Remove => ("-", rgb(0xef5350)),
                         keel_diff::DiffKind::Context => (" ", rgb(0xcccccc)),
                     };
-                    panel =
-                        panel.child(div().text_color(color).child(format!("{prefix}{}", l.text)));
+                    let in_sel = hs.get(sel).map(|(s, e)| i >= *s && i < *e).unwrap_or(false);
+                    let marker = if in_sel { ">" } else { " " };
+                    panel = panel.child(
+                        div()
+                            .text_color(color)
+                            .child(format!("{marker}{prefix}{}", l.text)),
+                    );
                 }
             } else {
                 let diags: Vec<keel_lsp::Diagnostic> = self
@@ -3740,6 +3774,7 @@ fn main() {
                         git_status: GitStatus::default(),
                         show_diff: false,
                         diff_lines: Vec::new(),
+                        diff_selected_hunk: 0,
                         editor_scroll: 0,
                         saved_text: String::new(),
                         folded_lines: std::collections::HashSet::new(),

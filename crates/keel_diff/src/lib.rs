@@ -34,6 +34,30 @@ pub fn diff_lines(old: &str, new: &str) -> Vec<DiffLine> {
     out
 }
 
+/// Return changed-line runs as `(start, end)` half-open index ranges.
+pub fn hunks(lines: &[DiffLine]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, l) in lines.iter().enumerate() {
+        match l.kind {
+            DiffKind::Context => {
+                if let Some(s) = start.take() {
+                    out.push((s, i));
+                }
+            }
+            _ => {
+                if start.is_none() {
+                    start = Some(i);
+                }
+            }
+        }
+    }
+    if let Some(s) = start {
+        out.push((s, lines.len()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,5 +73,7 @@ mod tests {
             d.iter()
                 .any(|l| l.kind == DiffKind::Context && l.text == "a")
         );
+        let hs = hunks(&d);
+        assert!(!hs.is_empty());
     }
 }
