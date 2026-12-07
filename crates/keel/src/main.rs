@@ -159,6 +159,8 @@ struct KeelRoot {
     goto_mode: GotoMode,
     goto_selected: usize,
     notifications: NotificationCenter,
+    show_notifications: bool,
+    notification_selected: usize,
     image_path: Option<PathBuf>,
     image_zoom: f32,
     show_markdown_preview: bool,
@@ -1946,6 +1948,28 @@ impl KeelRoot {
             }
         }
 
+        if self.show_notifications {
+            let all = self.notifications.all().to_vec();
+            match key {
+                "escape" => self.show_notifications = false,
+                "up" => self.notification_selected = self.notification_selected.saturating_sub(1),
+                "down" => {
+                    if !all.is_empty() {
+                        self.notification_selected =
+                            (self.notification_selected + 1).min(all.len() - 1);
+                    }
+                }
+                "enter" => {
+                    if let Some(n) = all.get(self.notification_selected) {
+                        self.notifications.dismiss(n.id);
+                    }
+                }
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
+
         if self.show_history {
             match key {
                 "escape" => {
@@ -2570,6 +2594,11 @@ impl KeelRoot {
             if self.show_terminal {
                 self.ensure_terminal();
             }
+            cx.notify();
+            return;
+        }
+        if key == "f8" {
+            self.show_notifications = !self.show_notifications;
             cx.notify();
             return;
         }
@@ -3958,6 +3987,7 @@ impl KeelRoot {
 
         if bottom_visible
             || self.show_diff
+            || self.show_notifications
             || self.show_rename
             || self.show_lsp_hover
             || self.show_lsp_completion
@@ -4123,6 +4153,23 @@ impl KeelRoot {
                         "  "
                     };
                     panel = panel.child(format!("{marker}{title}"));
+                }
+            } else if self.show_notifications {
+                panel = panel.child("Notifications (F8 toggle, Enter dismiss, Esc close)");
+                let all = self.notifications.all();
+                for (i, n) in all.iter().enumerate().rev().take(50) {
+                    let marker = if i == self.notification_selected {
+                        "> "
+                    } else {
+                        "  "
+                    };
+                    let sev = match n.severity {
+                        Severity::Info => "INFO",
+                        Severity::Warning => "WARN",
+                        Severity::Error => "ERR",
+                    };
+                    let dis = if n.dismissed { " (dismissed)" } else { "" };
+                    panel = panel.child(format!("{marker}[{sev}] {}{dis}", n.message));
                 }
             } else if self.show_diff {
                 let spans = if self.git_diff_hunk_offsets.is_empty() {
@@ -4520,6 +4567,8 @@ fn main() {
                         goto_mode: GotoMode::File,
                         goto_selected: 0,
                         notifications: NotificationCenter::new(),
+                        show_notifications: false,
+                        notification_selected: 0,
                         image_path: None,
                         image_zoom: 1.0,
                         show_markdown_preview: false,
