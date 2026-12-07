@@ -60,6 +60,20 @@ impl TabGroup {
             false
         }
     }
+
+    /// Move a tab by `delta` positions (negative = left), clamping at the edges.
+    pub fn move_tab(&mut self, tab_id: &str, delta: isize) -> bool {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) else {
+            return false;
+        };
+        let target = (pos as isize + delta).clamp(0, self.tabs.len() as isize - 1) as usize;
+        if target == pos {
+            return false;
+        }
+        let tab = self.tabs.remove(pos);
+        self.tabs.insert(target, tab);
+        true
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -313,6 +327,31 @@ impl SessionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_tab_reorders() {
+        let mut g = TabGroup::new("g1");
+        g.open_tab(Tab {
+            id: "a".into(),
+            title: "A".into(),
+        });
+        g.open_tab(Tab {
+            id: "b".into(),
+            title: "B".into(),
+        });
+        g.open_tab(Tab {
+            id: "c".into(),
+            title: "C".into(),
+        });
+        assert!(g.move_tab("c", -1));
+        assert_eq!(
+            g.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vec!["a", "c", "b"]
+        );
+        assert!(!g.move_tab("a", -1));
+        assert!(g.move_tab("a", 1));
+        assert_eq!(g.tabs[0].id, "c");
+    }
 
     #[test]
     fn layout_file_round_trip_and_legacy_defaults() {

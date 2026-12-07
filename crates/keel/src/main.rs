@@ -2742,6 +2742,18 @@ impl KeelRoot {
                 _ => {}
             }
         }
+        if alt && shift && (key == "left" || key == "right") {
+            if let Some(g) = self.layout.editor.first_group_mut()
+                && let Some(active) = g.active_tab.clone()
+            {
+                let delta = if key == "left" { -1 } else { 1 };
+                if g.move_tab(&active, delta) {
+                    self.save_layout();
+                }
+            }
+            cx.notify();
+            return;
+        }
         if ctrl && shift && (key == "[" || key == "{") {
             self.toggle_fold(true);
             cx.notify();
@@ -3967,22 +3979,30 @@ impl KeelRoot {
                 let label = format!("{marker}{title}");
                 let text_color = if is_active { fg_rgb } else { rgb(0x999999) };
                 let path = PathBuf::from(&id);
+                let close_id = id.clone();
                 tab_row = tab_row.child(
                     div()
-                        .px_2()
-                        .py_1()
+                        .flex()
+                        .flex_row()
                         .border_1()
                         .border_color(rgb(0x444444))
                         .text_color(text_color)
-                        .child(label)
-                        .on_mouse_down(
+                        .child(div().px_2().py_1().child(label).on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
                                 if path.exists() {
                                     this.open_file_in_editor(path.clone(), cx);
                                 }
                             }),
-                        ),
+                        ))
+                        .child(div().px_1().py_1().child("×").on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                                this.layout.editor.close_tab(&close_id);
+                                this.save_layout();
+                                cx.notify();
+                            }),
+                        )),
                 );
             }
             editor_col = editor_col.child(tab_row);
