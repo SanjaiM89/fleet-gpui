@@ -186,7 +186,8 @@ struct KeelRoot {
     run_history_idx: usize,
     run_manager: keel_run::RunManager,
     show_terminal: bool,
-    terminal: Option<keel_terminal::TerminalSession>,
+    terminals: Vec<keel_terminal::TerminalSession>,
+    terminal_active: usize,
     lsp: Option<keel_lsp::LspClient>,
     lsp_version: i32,
     lsp_hover: Option<String>,
@@ -253,6 +254,50 @@ impl KeelRoot {
             }
         })
         .detach();
+    }
+
+    fn active_terminal(&self) -> Option<&keel_terminal::TerminalSession> {
+        self.terminals.get(self.terminal_active)
+    }
+
+    fn spawn_terminal(&mut self) -> usize {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+        match keel_terminal::TerminalSession::spawn(&shell, 24, 80) {
+            Ok(t) => {
+                self.terminals.push(t);
+                self.terminal_active = self.terminals.len() - 1;
+                self.terminal_active
+            }
+            Err(e) => {
+                self.status = format!("Terminal spawn failed: {e}");
+                0
+            }
+        }
+    }
+
+    fn ensure_terminal(&mut self) {
+        if self.terminals.is_empty() {
+            self.spawn_terminal();
+        }
+    }
+
+    fn restart_terminal(&mut self) {
+        if self.terminal_active < self.terminals.len() {
+            self.terminals.remove(self.terminal_active);
+        }
+        self.spawn_terminal();
+        self.status = "Terminal restarted".into();
+    }
+
+    fn close_terminal(&mut self) {
+        if self.terminals.is_empty() {
+            return;
+        }
+        self.terminals.remove(self.terminal_active);
+        if self.terminal_active >= self.terminals.len() && self.terminal_active > 0 {
+            self.terminal_active = self.terminals.len().saturating_sub(1);
+        }
+        self.status = "Terminal session closed".into();
     }
 
     fn active_theme<'a>(&'a self, cx: &'a App) -> &'a KeelTheme {
@@ -1534,43 +1579,83 @@ impl KeelRoot {
                     self.show_terminal = false;
                     self.status = "Terminal closed".into();
                 }
+                "pageup" => {
+                    if !self.terminals.is_empty() {
+                        self.terminal_active = if self.terminal_active == 0 {
+                            self.terminals.len() - 1
+                        } else {
+                            self.terminal_active - 1
+                        };
+                    }
+                }
+                "pagedown" => {
+                    if !self.terminals.is_empty() {
+                        self.terminal_active = (self.terminal_active + 1) % self.terminals.len();
+                    }
+                }
                 "enter" => {
-                    if let Some(t) = &self.terminal {
+                    let alive = self
+                        .active_terminal()
+                        .map(|t| t.is_alive())
+                        .unwrap_or(false);
+                    if !alive {
+                        self.restart_terminal();
+                    } else if let Some(t) = self.active_terminal() {
                         t.write_input(b"\n");
                     }
                 }
                 "backspace" => {
-                    if let Some(t) = &self.terminal {
+                    if let Some(t) = self.active_terminal() {
                         t.write_input(&[0x7f]);
                     }
                 }
                 "tab" => {
-                    if let Some(t) = &self.terminal {
+                    if let Some(t) = self.active_terminal() {
                         t.write_input(b"\t");
                     }
                 }
                 "space" => {
-                    if let Some(t) = &self.terminal {
+                    if let Some(t) = self.active_terminal() {
                         t.write_input(b" ");
                     }
                 }
                 _ => {
-                    if event.keystroke.modifiers.control && key.eq_ignore_ascii_case("l") {
-                        if let Some(t) = &self.terminal {
+                    if event.keystroke.modifiers.control
+                        && event.keystroke.modifiers.shift
+                        && key.eq_ignore_ascii_case("n")
+                    {
+                        self.spawn_terminal();
+                    } else if event.keystroke.modifiers.control
+                        && event.keystroke.modifiers.shift
+                        && key.eq_ignore_ascii_case("w")
+                    {
+                        self.close_terminal();
+                    } else if event.keystroke.modifiers.control && key.eq_ignore_ascii_case("l") {
+                        if let Some(t) = self.active_terminal() {
                             t.clear();
                             t.write_input(&[0x0c]);
+                        }
+                    } else if event.keystroke.modifiers.control
+                        && event.keystroke.modifiers.shift
+                        && key.eq_ignore_ascii_case("v")
+                    {
+                        if let Some(item) = cx.read_from_clipboard()
+                            && let Some(text) = item.text()
+                            && let Some(t) = self.active_terminal()
+                        {
+                            t.write_input(text.as_bytes());
                         }
                     } else if event.keystroke.modifiers.control && key.len() == 1 {
                         let b = key.as_bytes()[0];
                         if b.is_ascii_lowercase()
-                            && let Some(t) = &self.terminal
+                            && let Some(t) = self.active_terminal()
                         {
                             t.write_input(&[b - b'a' + 1]);
                         }
                     } else if key_char.len() == 1 {
                         let c = key_char.chars().next().unwrap();
                         if !c.is_control()
-                            && let Some(t) = &self.terminal
+                            && let Some(t) = self.active_terminal()
                         {
                             t.write_input(c.to_string().as_bytes());
                         }
@@ -1982,9 +2067,8 @@ impl KeelRoot {
         }
         if ctrl && shift && key.eq_ignore_ascii_case("t") {
             self.show_terminal = !self.show_terminal;
-            if self.show_terminal && self.terminal.is_none() {
-                let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-                self.terminal = keel_terminal::TerminalSession::spawn(&shell, 24, 80).ok();
+            if self.show_terminal {
+                self.ensure_terminal();
             }
             cx.notify();
             return;
@@ -2714,11 +2798,8 @@ impl KeelRoot {
                     }
                     "terminal/toggle" => {
                         self.show_terminal = !self.show_terminal;
-                        if self.show_terminal && self.terminal.is_none() {
-                            let shell =
-                                std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
-                            self.terminal =
-                                keel_terminal::TerminalSession::spawn(&shell, 24, 80).ok();
+                        if self.show_terminal {
+                            self.ensure_terminal();
                         }
                         cx.notify();
                         return;
@@ -3388,10 +3469,18 @@ impl KeelRoot {
                     self.git_commit_msg
                 ));
             } else if self.show_terminal {
-                panel = panel.child("Terminal (Ctrl+Shift+T toggle, Esc close)");
+                let alive = self
+                    .active_terminal()
+                    .map(|t| t.is_alive())
+                    .unwrap_or(false);
+                panel = panel.child(format!(
+                    "Terminal [{}/{}] (Ctrl+Shift+T toggle, PgUp/PgDn switch, Ctrl+Shift+V paste, Esc close){}",
+                    self.terminal_active + 1,
+                    self.terminals.len(),
+                    if alive { "" } else { " [exited - Enter restarts]" }
+                ));
                 let raw = self
-                    .terminal
-                    .as_ref()
+                    .active_terminal()
                     .map(|t| t.snapshot())
                     .unwrap_or_default();
                 let parsed = keel_terminal::parse_ansi(&raw);
@@ -3844,7 +3933,8 @@ fn main() {
                         run_history_idx: 0,
                         run_manager: keel_run::RunManager::new(),
                         show_terminal: false,
-                        terminal: None,
+                        terminals: Vec::new(),
+                        terminal_active: 0,
                         lsp: None,
                         lsp_version: 1,
                         lsp_hover: None,

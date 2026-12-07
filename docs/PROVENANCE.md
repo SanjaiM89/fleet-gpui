@@ -65,7 +65,7 @@ All crates, binaries, and packages inside this work repo will use the `keel`/`ke
 ## AppImage
 
 - AppImage built locally on 2026-12-02 via `scripts/package-appimage.sh` with `appimagetool` (continuous, APPIMAGE_EXTRACT_AND_RUN=1). Artifact: `dist/keel-0.1.0-x86_64.AppImage`, sha256 `5ddda9dea9d8a97c8b6c72a14c1b4a95850ea60ab0e52502e9d72f89df105a7d`. Artifact is local (gitignored in dist/); rebuild with the script to reproduce.
-- Clean-env/CI AppImage validation and release-grade provenance remain open for §1.3 closure.
+- Rebuilt on 2026-12-07 at clean commit `92aac91` via `scripts/package-appimage.sh` (release build, appimagetool): sha256 `0ecbc51054370d79c5e2cabe26e691b40a87eac600832f09140bbadaace24e12`. AppImage launch/integration smoke and CI-produced artifact validation remain open.
 
 ## 2026-12-03 notes
 

@@ -75,6 +75,12 @@ impl TerminalSession {
         self.output.lock().unwrap().clone()
     }
 
+    /// Whether the child process is still running.
+    pub fn is_alive(&self) -> bool {
+        let mut child = self._child.lock().unwrap();
+        matches!(child.try_wait(), Ok(None))
+    }
+
     /// Snapshot with ANSI escape sequences stripped, suitable for plain-text display.
     pub fn snapshot_plain(&self) -> String {
         strip_ansi(&self.snapshot())
@@ -169,7 +175,7 @@ fn apply_sgr(style: &mut AnsiStyle, params: &str) {
 
 /// Parse terminal output into styled spans per line (basic SGR support).
 pub fn parse_ansi(input: &str) -> Vec<Vec<AnsiSpan>> {
-    // Character grid with a cursor column so  overwrites like a terminal.
+    // Character grid with a cursor column so carriage returns overwrite like a terminal.
     let mut grid: Vec<Vec<(char, AnsiStyle)>> = vec![Vec::new()];
     let mut col = 0usize;
     let mut style = AnsiStyle::default();
