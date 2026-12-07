@@ -433,6 +433,22 @@ impl KeelRoot {
         );
     }
 
+    fn restart_lsp(&mut self) {
+        self.lsp = None;
+        self.lsp_hover = None;
+        self.lsp_completions.clear();
+        self.lsp_code_actions.clear();
+        if let Some(path) = self.editor_path.clone() {
+            self.ensure_lsp_for(&path);
+            if let Some(lsp) = &self.lsp {
+                let uri = format!("file://{}", path.display());
+                let lang = path.extension().and_then(|e| e.to_str()).unwrap_or("text");
+                let _ = lsp.did_open(&uri, lang, &self.editor.text);
+            }
+        }
+        self.status = "LSP restarted".into();
+    }
+
     fn ensure_lsp_for(&mut self, path: &std::path::Path) {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
         if ext != "rs" {
@@ -2119,6 +2135,29 @@ impl KeelRoot {
                         } else if key.eq_ignore_ascii_case("r") {
                             self.refresh_git_status();
                             self.status = "Git status refreshed".into();
+                        } else if (key == "1" || key == "2")
+                            && let (Some(root), Some(entry)) = (
+                                self.workspace.as_ref().map(|w| w.root.clone()),
+                                git_entries.get(self.git_panel_selected).cloned(),
+                            )
+                        {
+                            let res = if key == "1" {
+                                keel_git::accept_ours(&root, &entry.path)
+                            } else {
+                                keel_git::accept_theirs(&root, &entry.path)
+                            };
+                            match res {
+                                Ok(()) => {
+                                    self.refresh_git_status();
+                                    self.status = "Conflict resolved".into();
+                                    let path = root.join(&entry.path);
+                                    if self.editor_path.as_ref() == Some(&path) {
+                                        self.open_file_in_editor(path, cx);
+                                        return;
+                                    }
+                                }
+                                Err(e) => self.status = format!("Resolve failed: {e}"),
+                            }
                         } else if key.eq_ignore_ascii_case("l")
                             && let Some(ws) = &self.workspace
                         {
@@ -2923,6 +2962,7 @@ impl KeelRoot {
                     "keel:delete-line",
                     "keel:duplicate-line",
                     "keel:refresh-filetree",
+                    "keel:lsp-restart",
                 ] {
                     if q.is_empty() || cmd.contains(&q) {
                         results.push(cmd.to_string());
@@ -3013,6 +3053,9 @@ impl KeelRoot {
                     "keel:refresh-filetree" => {
                         let _ = self.filetree.refresh();
                         self.status = "File tree refreshed".into();
+                    }
+                    "keel:lsp-restart" => {
+                        self.restart_lsp();
                     }
                     "keel:delete-selected" => {
                         if let Some(path) = self.selected_file.clone().or(self.editor_path.clone())
@@ -3734,7 +3777,7 @@ impl KeelRoot {
                     "message"
                 };
                 panel = panel.child(format!(
-                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r/l/b/B, Esc close)"
+                    "Git Panel (Tab focus:{focus}, Enter stage/unstage/commit, s/u/a/d/o/r/l/b/B, 1/2 resolve conflict, Esc close)"
                 ));
                 panel = panel.child(format!(
                     "Branch: {}  Changed: {}",
@@ -3748,7 +3791,13 @@ impl KeelRoot {
                         " "
                     };
                     let staged = e.x != ' ' && e.x != '?';
-                    let tag = if staged { "S" } else { "U" };
+                    let tag = if keel_git::is_conflicted(e) {
+                        "C"
+                    } else if staged {
+                        "S"
+                    } else {
+                        "U"
+                    };
                     panel = panel.child(format!("{marker}[{tag}] {}{} {}", e.x, e.y, e.path));
                 }
                 let msg_prefix = if self.git_panel_file_focus { " " } else { ">" };

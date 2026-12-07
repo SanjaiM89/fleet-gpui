@@ -147,6 +147,52 @@ pub fn log_head(dir: &Path, limit: usize) -> Vec<String> {
     }
 }
 
+pub fn is_conflicted(e: &GitStatusEntry) -> bool {
+    matches!((e.x, e.y), ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D'))
+}
+
+pub fn accept_ours(dir: &Path, path: &str) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["checkout", "--ours", "--", path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        mark_resolved(dir, path)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+pub fn accept_theirs(dir: &Path, path: &str) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["checkout", "--theirs", "--", path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        mark_resolved(dir, path)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+pub fn mark_resolved(dir: &Path, path: &str) -> Result<(), String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["add", "--", path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub fn branches(dir: &Path) -> Vec<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -264,6 +310,40 @@ mod tests {
         let log = log_head(&dir, 10);
         assert!(!log.is_empty());
         assert!(log[0].contains("init"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn conflict_detection_and_resolution() {
+        let dir = std::env::temp_dir().join(format!("keel-git-conf-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-b", "main"]);
+        git(&dir, &["config", "user.email", "test@test"]);
+        git(&dir, &["config", "user.name", "test"]);
+        fs::write(dir.join("a.txt"), "base\n").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "base"]);
+        git(&dir, &["checkout", "-b", "side"]);
+        fs::write(dir.join("a.txt"), "side\n").unwrap();
+        git(&dir, &["commit", "-am", "side"]);
+        git(&dir, &["checkout", "main"]);
+        fs::write(dir.join("a.txt"), "main\n").unwrap();
+        git(&dir, &["commit", "-am", "main"]);
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["merge", "side"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let st = status(&dir);
+        let e = st.entries.iter().find(|e| e.path == "a.txt").unwrap();
+        assert!(is_conflicted(e));
+        accept_ours(&dir, "a.txt").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "main\n");
+        let st2 = status(&dir);
+        assert!(!st2.entries.iter().any(is_conflicted));
         let _ = fs::remove_dir_all(&dir);
     }
 

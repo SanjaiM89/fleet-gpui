@@ -118,6 +118,12 @@ impl LspClient {
         self.responses.lock().unwrap().remove(&id)
     }
 
+    /// Whether the language server process is still running.
+    pub fn is_alive(&self) -> bool {
+        let mut child = self._child.lock().unwrap();
+        matches!(child.try_wait(), Ok(None))
+    }
+
     pub fn hover(&self, uri: &str, line: u32, character: u32) -> std::io::Result<i64> {
         self.request(
             "textDocument/hover",
@@ -206,6 +212,15 @@ impl LspClient {
                 "context":{"diagnostics":diagnostics}
             }),
         )
+    }
+}
+
+impl Drop for LspClient {
+    fn drop(&mut self) {
+        if let Ok(mut child) = self._child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
