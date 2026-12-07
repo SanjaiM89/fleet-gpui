@@ -146,6 +146,7 @@ struct KeelRoot {
     workspace: Option<Workspace>,
     recents: RecentWorkspaces,
     open_path_input: String,
+    welcome_selected: usize,
     focus_handle: FocusHandle,
     layout: WorkspaceLayout,
     next_tab: usize,
@@ -2638,7 +2639,26 @@ impl KeelRoot {
                     let p = self.open_path_input.trim().to_string();
                     if !p.is_empty() {
                         self.open_workspace_path(PathBuf::from(p), cx);
+                    } else if let Some(r) = self.recents.entries().get(self.welcome_selected) {
+                        if !r.unavailable {
+                            let path = PathBuf::from(r.path.clone());
+                            self.open_workspace_path(path, cx);
+                        } else {
+                            self.status = "Recent path unavailable".to_string();
+                            cx.notify();
+                        }
                     }
+                }
+                "up" => {
+                    self.welcome_selected = self.welcome_selected.saturating_sub(1);
+                    cx.notify();
+                }
+                "down" => {
+                    let n = self.recents.entries().len();
+                    if n > 0 {
+                        self.welcome_selected = (self.welcome_selected + 1).min(n - 1);
+                    }
+                    cx.notify();
                 }
                 "backspace" => {
                     self.open_path_input.pop();
@@ -3806,14 +3826,16 @@ impl KeelRoot {
         if recents.is_empty() {
             col = col.child("  (no recent workspaces)");
         } else {
+            let selected = self.welcome_selected;
             for (idx, r) in recents.iter().enumerate() {
                 let p = r.path.clone();
                 let p2 = r.path.clone();
                 let unavailable = r.unavailable;
+                let marker = if idx == selected { ">" } else { " " };
                 let label = if unavailable {
-                    format!("  [unavailable] {} ({})", r.name, r.path)
+                    format!("{marker} [unavailable] {} ({})", r.name, r.path)
                 } else {
-                    format!("  {} ({})", r.name, r.path)
+                    format!("{marker} {} ({})", r.name, r.path)
                 };
                 let row = div()
                     .id(SharedString::from(format!("recent-{idx}")))
@@ -4997,6 +5019,7 @@ fn main() {
                         workspace: None,
                         recents,
                         open_path_input: String::new(),
+                        welcome_selected: 0,
                         focus_handle: cx.focus_handle(),
                         layout: WorkspaceLayout::load_from_file(layout_path())
                             .unwrap_or_else(|_| WorkspaceLayout::new_single_group("g1")),
