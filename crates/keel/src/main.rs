@@ -160,6 +160,7 @@ struct KeelRoot {
     show_diff: bool,
     diff_lines: Vec<keel_diff::DiffLine>,
     editor_scroll: usize,
+    saved_text: String,
     show_find: bool,
     find_query: String,
     find_replace_query: String,
@@ -980,6 +981,7 @@ impl KeelRoot {
         if let Some(path) = self.editor_path.clone() {
             match std::fs::write(&path, &self.editor.text) {
                 Ok(_) => {
+                    self.saved_text = self.editor.text.clone();
                     self.status = format!("Saved {}", path.display());
                     self.notifications.push(Severity::Info, self.status.clone());
                     self.refresh_git_status();
@@ -2836,6 +2838,7 @@ impl KeelRoot {
         } else {
             match std::fs::read_to_string(&path) {
                 Ok(text) => {
+                    self.saved_text = text.clone();
                     self.editor = EditorBuffer::new(text);
                     self.editor_path = Some(path.clone());
                     self.status = format!("Opened {}", path.display());
@@ -2917,6 +2920,57 @@ impl KeelRoot {
             .p(px(8.0))
             .gap_0();
         editor_col = editor_col.child(format!("File: {file_label}"));
+        // Tab bar
+        let tab_infos: Vec<(String, String, bool)> = self
+            .layout
+            .editor
+            .first_group()
+            .map(|g| {
+                g.tabs
+                    .iter()
+                    .map(|t| {
+                        (
+                            t.id.clone(),
+                            t.title.clone(),
+                            g.active_tab.as_deref() == Some(t.id.as_str()),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !tab_infos.is_empty() {
+            let dirty = self.editor.text != self.saved_text;
+            let active_path = self
+                .editor_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string());
+            let mut tab_row = div().flex().flex_row().gap_2().pb_1();
+            for (id, title, _active) in tab_infos {
+                let is_active = active_path.as_deref() == Some(id.as_str());
+                let marker = if is_active && dirty { "● " } else { "" };
+                let label = format!("{marker}{title}");
+                let text_color = if is_active { fg_rgb } else { rgb(0x999999) };
+                let path = PathBuf::from(&id);
+                tab_row = tab_row.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .border_1()
+                        .border_color(rgb(0x444444))
+                        .text_color(text_color)
+                        .child(label)
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                                if path.exists() {
+                                    this.open_file_in_editor(path.clone(), cx);
+                                }
+                            }),
+                        ),
+                );
+            }
+            editor_col = editor_col.child(tab_row);
+        }
         if let Some(img_path) = &self.image_path {
             let meta = std::fs::metadata(img_path).map(|m| m.len()).unwrap_or(0);
             editor_col = editor_col.child(format!(
@@ -3490,6 +3544,7 @@ fn main() {
                         show_diff: false,
                         diff_lines: Vec::new(),
                         editor_scroll: 0,
+                        saved_text: String::new(),
                         show_find: false,
                         find_query: String::new(),
                         find_replace_query: String::new(),
