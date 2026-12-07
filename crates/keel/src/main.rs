@@ -43,6 +43,7 @@ enum SettingKind {
     Theme,
     FontSize,
     Bool(&'static str),
+    Number(&'static str),
 }
 
 fn settings_catalog() -> Vec<SettingEntry> {
@@ -61,6 +62,11 @@ fn settings_catalog() -> Vec<SettingEntry> {
             category: "Editor",
             key: "editor.lineNumbers",
             kind: SettingKind::Bool("editor.lineNumbers"),
+        },
+        SettingEntry {
+            category: "Editor",
+            key: "editor.tabSize",
+            kind: SettingKind::Number("editor.tabSize"),
         },
     ]
 }
@@ -1142,6 +1148,12 @@ impl KeelRoot {
                 .and_then(|v| v.as_i64())
                 .unwrap_or(14)
                 .to_string(),
+            SettingKind::Number(key) => self
+                .settings
+                .get(key)
+                .and_then(|v| v.as_i64())
+                .unwrap_or(2)
+                .to_string(),
             SettingKind::Bool(key) => self
                 .settings
                 .get(key)
@@ -1169,6 +1181,12 @@ impl KeelRoot {
                 let _ = self.settings.save_user();
                 self.status = format!("editor.fontSize = {next}");
                 cx.notify();
+            }
+            SettingKind::Number(key) => {
+                let cur = self.settings.get(key).and_then(|v| v.as_i64()).unwrap_or(2);
+                let next = if cur >= 8 { 1 } else { cur + 1 };
+                self.settings.set_user(key, Value::from(next));
+                self.status = format!("{key} = {next}");
             }
             SettingKind::Bool(key) => {
                 let cur = self
@@ -2391,6 +2409,13 @@ impl KeelRoot {
             }
             "space" => self.editor.insert(" "),
             "tab" => {
+                let tab_size = self
+                    .settings
+                    .get("editor.tabSize")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(2)
+                    .clamp(1, 8) as usize;
+                let indent = " ".repeat(tab_size);
                 let c = self.editor.cursor.min(self.editor.text.len());
                 let line_start = self.editor.text[..c]
                     .rfind('\n')
@@ -2399,13 +2424,11 @@ impl KeelRoot {
                 let saved = self.editor.cursor;
                 if shift {
                     let line = &self.editor.text[line_start..];
-                    let remove = if line.starts_with("  ") {
-                        2
-                    } else if line.starts_with(' ') {
-                        1
-                    } else {
-                        0
-                    };
+                    let remove = line
+                        .chars()
+                        .take(tab_size)
+                        .take_while(|ch| *ch == ' ')
+                        .count();
                     if remove > 0 {
                         self.editor.selection_anchor = Some(line_start);
                         self.editor.cursor = line_start + remove;
@@ -2415,8 +2438,8 @@ impl KeelRoot {
                 } else {
                     self.editor.selection_anchor = None;
                     self.editor.cursor = line_start;
-                    self.editor.insert("  ");
-                    self.editor.cursor = saved + 2;
+                    self.editor.insert(&indent);
+                    self.editor.cursor = saved + tab_size;
                 }
             }
             _ => {
