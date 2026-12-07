@@ -151,6 +151,7 @@ struct KeelRoot {
     next_tab: usize,
     filetree: FileTree,
     selected_file: Option<PathBuf>,
+    filetree_menu: Option<PathBuf>,
     editor: EditorBuffer,
     editor_path: Option<PathBuf>,
     show_goto: bool,
@@ -2017,6 +2018,12 @@ impl KeelRoot {
                 }
                 _ => {}
             }
+        }
+
+        if self.filetree_menu.is_some() && key == "escape" {
+            self.filetree_menu = None;
+            cx.notify();
+            return;
         }
 
         if self.show_notifications {
@@ -4447,6 +4454,76 @@ impl KeelRoot {
                 .flex_col()
                 .gap_1()
                 .child("Files");
+            if let Some(menu_path) = self.filetree_menu.clone() {
+                let mut menu = div()
+                    .p(px(6.0))
+                    .border_1()
+                    .border_color(rgb(0x555555))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(format!("{}", menu_path.display()));
+                for (label, kind) in [
+                    ("New File", 0u8),
+                    ("New Folder", 1),
+                    ("Rename", 2),
+                    ("Delete", 3),
+                ] {
+                    let target = menu_path.clone();
+                    menu = menu.child(
+                        div()
+                            .id(SharedString::from(format!("ft-menu-{kind}")))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                                    match kind {
+                                        0 => {
+                                            this.file_op =
+                                                Some((FileOpKind::NewFile, String::new()));
+                                            this.status =
+                                                "New file: type name, Enter create, Esc cancel"
+                                                    .into();
+                                        }
+                                        1 => {
+                                            this.file_op =
+                                                Some((FileOpKind::NewDir, String::new()));
+                                            this.status =
+                                                "New folder: type name, Enter create, Esc cancel"
+                                                    .into();
+                                        }
+                                        2 => {
+                                            let name = target
+                                                .file_name()
+                                                .and_then(|n| n.to_str())
+                                                .unwrap_or("")
+                                                .to_string();
+                                            this.file_op = Some((FileOpKind::Rename, name));
+                                            this.status =
+                                                "Rename: edit name, Enter apply, Esc cancel".into();
+                                        }
+                                        _ => match this.filetree.delete_path(&target) {
+                                            Ok(_) => {
+                                                this.status =
+                                                    format!("Deleted {}", target.display());
+                                                if this.editor_path.as_ref() == Some(&target) {
+                                                    this.editor = keel_editor::EditorBuffer::new(
+                                                        String::new(),
+                                                    );
+                                                    this.editor_path = None;
+                                                }
+                                            }
+                                            Err(e) => this.status = format!("Delete failed: {e}"),
+                                        },
+                                    }
+                                    this.filetree_menu = None;
+                                    cx.notify();
+                                }),
+                            )
+                            .child(label),
+                    );
+                }
+                left = left.child(menu);
+            }
             let rows = self.filetree.visible_rows();
             let git_map: std::collections::HashMap<String, String> = self
                 .git_status
@@ -4503,6 +4580,15 @@ impl KeelRoot {
                         } else {
                             this.open_file_in_editor(p2.clone(), cx);
                         }
+                    }),
+                );
+                let p3 = row.path.clone();
+                line = line.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
+                        this.selected_file = Some(p3.clone());
+                        this.filetree_menu = Some(p3.clone());
+                        cx.notify();
                     }),
                 );
                 left = left.child(line);
@@ -4738,6 +4824,7 @@ fn main() {
                         next_tab: 1,
                         filetree: FileTree::new(),
                         selected_file: None,
+                        filetree_menu: None,
                         editor: EditorBuffer::new(String::new()),
                         editor_path: None,
                         show_goto: false,
