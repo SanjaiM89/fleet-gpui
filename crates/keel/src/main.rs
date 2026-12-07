@@ -1367,6 +1367,19 @@ impl KeelRoot {
                     self.activate_history(cx);
                     return;
                 }
+                "d" => {
+                    if let Some(snap) = self.history_snapshots.get(self.history_selected).cloned() {
+                        let old = std::fs::read_to_string(&snap.path).unwrap_or_default();
+                        let new = self.editor.text.clone();
+                        self.diff_lines = keel_diff::diff_lines(&old, &new);
+                        self.show_diff = true;
+                        self.show_history = false;
+                        if let Some(p) = self.layout.panels.iter_mut().find(|p| p.id == "bottom") {
+                            p.visible = true;
+                        }
+                        self.status = format!("History diff vs snapshot {}", snap.timestamp_ms);
+                    }
+                }
                 _ => {}
             }
             cx.notify();
@@ -2675,7 +2688,7 @@ impl KeelRoot {
             .flex()
             .flex_col()
             .gap_1();
-        panel = panel.child("Local History (Esc close, Enter restore)");
+        panel = panel.child("Local History (Esc close, Enter restore, d diff)");
         for (i, s) in self.history_snapshots.iter().rev().take(50).enumerate() {
             let idx = self
                 .history_snapshots
