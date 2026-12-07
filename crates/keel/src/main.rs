@@ -154,6 +154,7 @@ struct KeelRoot {
     goto_selected: usize,
     notifications: NotificationCenter,
     image_path: Option<PathBuf>,
+    image_zoom: f32,
     show_markdown_preview: bool,
     git_status: GitStatus,
     show_diff: bool,
@@ -1890,6 +1891,26 @@ impl KeelRoot {
             self.save_active_file(cx);
             return;
         }
+        if self.image_path.is_some() {
+            match key {
+                "equal" | "plus" => {
+                    self.image_zoom = (self.image_zoom * 1.25).min(8.0);
+                    cx.notify();
+                    return;
+                }
+                "minus" => {
+                    self.image_zoom = (self.image_zoom / 1.25).max(0.1);
+                    cx.notify();
+                    return;
+                }
+                "0" => {
+                    self.image_zoom = 1.0;
+                    cx.notify();
+                    return;
+                }
+                _ => {}
+            }
+        }
         if ctrl && shift && key.eq_ignore_ascii_case("k") {
             self.editor.delete_line();
             cx.notify();
@@ -2803,6 +2824,7 @@ impl KeelRoot {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg"
         );
         self.image_path = None;
+        self.image_zoom = 1.0;
         self.editor_scroll = 0;
         let _ = self.filetree.reveal(&path);
         self.selected_file = Some(path.clone());
@@ -2897,8 +2919,13 @@ impl KeelRoot {
         editor_col = editor_col.child(format!("File: {file_label}"));
         if let Some(img_path) = &self.image_path {
             let meta = std::fs::metadata(img_path).map(|m| m.len()).unwrap_or(0);
-            editor_col = editor_col.child(format!("Size: {meta} bytes"));
-            editor_col = editor_col.child(img(img_path.clone()).max_w(px(800.0)).max_h(px(600.0)));
+            editor_col = editor_col.child(format!(
+                "Size: {meta} bytes  Zoom: {:.0}% (+/- adjust, 0 reset)",
+                self.image_zoom * 100.0
+            ));
+            let w = (800.0 * self.image_zoom).clamp(50.0, 4000.0);
+            let h = (600.0 * self.image_zoom).clamp(50.0, 4000.0);
+            editor_col = editor_col.child(img(img_path.clone()).max_w(px(w)).max_h(px(h)));
         } else {
             let text = self.editor.text.clone();
             let cursor = self.editor.cursor.min(text.len());
@@ -3457,6 +3484,7 @@ fn main() {
                         goto_selected: 0,
                         notifications: NotificationCenter::new(),
                         image_path: None,
+                        image_zoom: 1.0,
                         show_markdown_preview: false,
                         git_status: GitStatus::default(),
                         show_diff: false,
