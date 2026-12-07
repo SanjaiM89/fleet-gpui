@@ -264,6 +264,42 @@ pub fn next_boundary(s: &str, i: usize) -> usize {
         .unwrap_or(s.len())
 }
 
+/// Compute foldable line regions `(start_line, end_line)` for bracket pairs.
+/// Zero-based line indices; end is the line containing the closing bracket.
+pub fn fold_regions(text: &str) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut stack: Vec<(usize, char)> = Vec::new();
+    let mut regions = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let mut in_str: Option<char> = None;
+        let mut prev = '\0';
+        for c in line.chars() {
+            if let Some(q) = in_str {
+                if c == q && prev != '\\' {
+                    in_str = None;
+                }
+            } else {
+                match c {
+                    '"' | '\'' => in_str = Some(c),
+                    '{' | '(' | '[' => stack.push((i, c)),
+                    '}' | ')' | ']' => {
+                        if let Some((start, open)) = stack.pop() {
+                            let matches = matches!((open, c), ('{', '}') | ('(', ')') | ('[', ']'));
+                            if matches && i > start {
+                                regions.push((start, i));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            prev = c;
+        }
+    }
+    regions.sort();
+    regions
+}
+
 /// Convert a 0-based (line, character) position into a byte offset.
 pub fn offset_at(text: &str, line: usize, character: usize) -> usize {
     let mut cur_line = 0usize;
@@ -444,6 +480,18 @@ mod tests {
         assert_eq!(offset_at(t, 1, 1), 4);
         assert_eq!(offset_at(t, 2, 2), t.len());
         assert_eq!(offset_at(t, 9, 9), t.len());
+    }
+
+    #[test]
+    fn fold_regions_by_brackets() {
+        use super::fold_regions;
+        let text = "fn a() {\n  if x {\n    y();\n  }\n}\n";
+        let regions = fold_regions(text);
+        assert!(regions.contains(&(0, 4)));
+        assert!(regions.contains(&(1, 3)));
+        // braces inside strings are ignored
+        let regions2 = fold_regions("let s = \"{\";\n");
+        assert!(regions2.is_empty());
     }
 
     #[test]

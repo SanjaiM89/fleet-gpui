@@ -161,6 +161,7 @@ struct KeelRoot {
     diff_lines: Vec<keel_diff::DiffLine>,
     editor_scroll: usize,
     saved_text: String,
+    folded_lines: std::collections::HashSet<usize>,
     show_find: bool,
     find_query: String,
     find_replace_query: String,
@@ -572,6 +573,24 @@ impl KeelRoot {
             self.history_snapshots = snaps;
         }
     }
+    fn toggle_fold(&mut self, fold: bool) {
+        let text = self.editor.text.clone();
+        let c = self.editor.cursor.min(text.len());
+        let line = text[..c].matches('\n').count();
+        let regions = keel_editor::fold_regions(&text);
+        if let Some((start, _)) = regions
+            .iter()
+            .filter(|(s, e)| line >= *s && line <= *e)
+            .min_by_key(|(s, _)| *s)
+        {
+            if fold {
+                self.folded_lines.insert(*start);
+            } else {
+                self.folded_lines.remove(start);
+            }
+        }
+    }
+
     fn ensure_cursor_visible(&mut self) {
         const VIEW: usize = 60;
         let (line, _) = self.cursor_line_col();
@@ -1953,6 +1972,16 @@ impl KeelRoot {
                 _ => {}
             }
         }
+        if ctrl && shift && (key == "[" || key == "{") {
+            self.toggle_fold(true);
+            cx.notify();
+            return;
+        }
+        if ctrl && shift && (key == "]" || key == "}") {
+            self.toggle_fold(false);
+            cx.notify();
+            return;
+        }
         if ctrl && shift && key.eq_ignore_ascii_case("k") {
             self.editor.delete_line();
             cx.notify();
@@ -2868,6 +2897,7 @@ impl KeelRoot {
         self.image_path = None;
         self.image_zoom = 1.0;
         self.editor_scroll = 0;
+        self.folded_lines.clear();
         let _ = self.filetree.reveal(&path);
         self.selected_file = Some(path.clone());
         if is_image {
@@ -3040,8 +3070,21 @@ impl KeelRoot {
             const VIEW_LINES: usize = 60;
             let first_visible = self.editor_scroll.min(raw_lines.len().saturating_sub(1));
             let last_visible = (first_visible + VIEW_LINES).min(raw_lines.len());
+            let folds = keel_editor::fold_regions(&text);
+            let mut hidden = vec![false; raw_lines.len()];
+            for (start, end) in &folds {
+                if self.folded_lines.contains(start) {
+                    for h in hidden.iter_mut().take(*end + 1).skip(start + 1) {
+                        *h = true;
+                    }
+                }
+            }
             for (i, line) in raw_lines.iter().enumerate() {
                 if i < first_visible || i >= last_visible {
+                    line_start += line.len() + 1;
+                    continue;
+                }
+                if hidden.get(i).copied().unwrap_or(false) {
                     line_start += line.len() + 1;
                     continue;
                 }
@@ -3049,10 +3092,19 @@ impl KeelRoot {
                 let mut row = div().flex().flex_row();
                 let has_diag = diags.iter().any(|d| d.line == i as u32);
                 if show_line_numbers {
-                    let ln_label = if has_diag {
-                        format!("{:>4}! ", i + 1)
+                    let fold_marker = if folds.iter().any(|(fs, _)| *fs == i) {
+                        if self.folded_lines.contains(&i) {
+                            "▸"
+                        } else {
+                            "▾"
+                        }
                     } else {
-                        format!("{:>4}  ", i + 1)
+                        " "
+                    };
+                    let ln_label = if has_diag {
+                        format!("{:>4}{fold_marker}! ", i + 1)
+                    } else {
+                        format!("{:>4}{fold_marker}  ", i + 1)
                     };
                     row = row.child(ln_label);
                 }
@@ -3609,6 +3661,7 @@ fn main() {
                         diff_lines: Vec::new(),
                         editor_scroll: 0,
                         saved_text: String::new(),
+                        folded_lines: std::collections::HashSet::new(),
                         show_find: false,
                         find_query: String::new(),
                         find_replace_query: String::new(),
